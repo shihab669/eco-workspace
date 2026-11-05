@@ -1,0 +1,132 @@
+import { useEffect, useRef, useState } from "react";
+import { EmptyState } from "./components/EmptyState";
+import { Sidebar } from "./components/Sidebar";
+import { TerminalGrid } from "./components/TerminalGrid";
+import { TopBar } from "./components/TopBar";
+import { TooltipProvider } from "./components/ui/tooltip";
+import {
+  detectAgents,
+  homeDir,
+  loadWorkspace,
+  saveWorkspace,
+  type Agent,
+} from "./lib/backend";
+import type { LayoutCount } from "./lib/layout";
+import { pickWorkspaceFolder } from "./lib/workspace-picker";
+import { useStore } from "./store";
+
+export function App() {
+  const hydrated = useStore((state) => state.hydrated);
+  const hasWorkspace = useStore((state) => state.workspaces.length > 0);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [collapsed, setCollapsed] = useState(
+    () => window.localStorage.getItem("ecox.sidebar") === "closed",
+  );
+  const saveTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [snapshot, detected, home] = await Promise.all([
+          loadWorkspace(),
+          detectAgents(),
+          homeDir(),
+        ]);
+        if (cancelled) return;
+        setAgents(detected);
+        useStore.getState().hydrate(snapshot);
+        if (!useStore.getState().hydrated) useStore.getState().boot(home);
+      } catch {
+        if (cancelled) return;
+        const home = await homeDir().catch(() => "/");
+        useStore.getState().boot(home);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const persist = (state: ReturnType<typeof useStore.getState>) => {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(() => {
+        void saveWorkspace({
+          version: 1,
+          activeWorkspaceId: state.activeWorkspaceId,
+          workspaces: state.workspaces,
+        }).catch(() => {});
+      }, 600);
+    };
+    const unsubscribe = useStore.subscribe(persist);
+    persist(useStore.getState());
+    return () => {
+      unsubscribe();
+      window.clearTimeout(saveTimer.current);
+    };
+  }, [hydrated]);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const state = useStore.getState();
+      const workspace = state.workspaces.find((item) => item.id === state.activeWorkspaceId);
+      const key = event.key.toLowerCase();
+
+      if (key === "t" && !event.shiftKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        state.addTerminal("shell");
+        return;
+      }
+
+      if (key === "w" && event.shiftKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        void pickWorkspaceFolder().then((path) => {
+          if (path) useStore.getState().addWorkspace(path);
+        });
+        return;
+      }
+
+      if (key === "w") {
+        event.preventDefault();
+        event.stopPropagation();
+        const target = state.focusedTerminalId ?? workspace?.terminals[0]?.id;
+        if (target) state.closeTerminal(target);
+        return;
+      }
+
+      const digit = /^Digit([1-6])$/.exec(event.code);
+      if (digit) {
+        event.preventDefault();
+        event.stopPropagation();
+        state.setLayout(Number(digit[1]) as LayoutCount);
+      }
+    };
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
+  }, []);
+
+  const toggleSidebar = () => {
+    setCollapsed((value) => {
+      const next = !value;
+      window.localStorage.setItem("ecox.sidebar", next ? "closed" : "open");
+      return next;
+    });
+  };
+
+  return (
+    <TooltipProvider delayDuration={350} skipDelayDuration={100}>
+      <div className="flex h-full w-full overflow-hidden bg-ink text-fg">
+        <Sidebar agents={agents} collapsed={collapsed} onToggle={toggleSidebar} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TopBar collapsed={collapsed} onToggleSidebar={toggleSidebar} />
+          <main className="min-h-0 flex-1">{hasWorkspace ? <TerminalGrid /> : <EmptyState />}</main>
+        </div>
+      </div>
+    </TooltipProvider>
+  );
+}
