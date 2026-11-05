@@ -7,6 +7,11 @@ export interface Agent {
   available: boolean;
 }
 
+export interface Screenshot {
+  path: string;
+  name: string;
+}
+
 export interface TerminalSpec {
   cwd: string;
   shell?: string;
@@ -19,6 +24,14 @@ export function detectAgents() {
 
 export function homeDir() {
   return invoke<string>("home_dir");
+}
+
+export function launchDir() {
+  return invoke<string | null>("launch_dir");
+}
+
+export function listScreenshots(limit = 3) {
+  return invoke<Screenshot[]>("list_screenshots", { limit });
 }
 
 export function loadWorkspace() {
@@ -39,8 +52,17 @@ export function createTerminal(
   return invoke<void>("create_terminal", { id, spec, cols, rows, onOutput });
 }
 
+export interface AttachResult {
+  snapshot: string;
+  running: boolean;
+}
+
 export function attachTerminal(id: string, onOutput: Channel<string>) {
-  return invoke<string>("attach_terminal", { id, onOutput });
+  return invoke<AttachResult>("attach_terminal", { id, onOutput });
+}
+
+export function detachTerminal(id: string) {
+  return invoke<void>("detach_terminal", { id });
 }
 
 export function writeTerminal(id: string, data: string) {

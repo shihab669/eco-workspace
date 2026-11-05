@@ -11,6 +11,7 @@ export interface TerminalModel {
   kind: TerminalKind;
   agent?: string;
   cwd: string;
+  nonce: number;
 }
 
 export interface Workspace {
@@ -37,17 +38,21 @@ interface StoreState {
   addWorkspace: (path: string) => void;
   removeWorkspace: (id: string) => void;
   activateWorkspace: (id: string) => void;
-  setLayout: (count: LayoutCount) => void;
-  addTerminal: (kind: TerminalKind, agent?: { binary: string; name: string }) => void;
+  openFolder: (path: string) => void;
+  setLayout: (count: LayoutCount, cwd?: string) => void;
+  addTerminal: (kind: TerminalKind, agent?: { binary: string; name: string }, cwd?: string) => void;
+  runAgent: (binary: string, name: string) => Promise<void>;
+  runShell: () => Promise<void>;
   closeTerminal: (id: string) => void;
   focusTerminal: (id: string | null) => void;
 }
 
 const newId = () => crypto.randomUUID();
 const MAX_PANES = 6;
+const KNOWN_AGENTS = new Set(["opencode", "codex", "claude", "gemini"]);
 
 function makeTerminal(cwd: string, number: number): TerminalModel {
-  return { id: newId(), title: `Terminal ${number}`, kind: "shell", cwd };
+  return { id: newId(), title: `Terminal ${number}`, kind: "shell", cwd, nonce: 0 };
 }
 
 export function nextTerminalNumber(terminals: TerminalModel[]) {
@@ -70,7 +75,7 @@ function normalizeTerminal(value: unknown, cwd: string, index: number): Terminal
   const raw = value as Record<string, unknown>;
   const kind: TerminalKind = raw.kind === "agent" ? "agent" : "shell";
   const agent = kind === "agent" && typeof raw.agent === "string" ? raw.agent : undefined;
-  if (kind === "agent" && !agent) return null;
+  if (kind === "agent" && (!agent || !KNOWN_AGENTS.has(agent))) return null;
   return {
     id: typeof raw.id === "string" && raw.id ? raw.id : newId(),
     title:
@@ -82,15 +87,17 @@ function normalizeTerminal(value: unknown, cwd: string, index: number): Terminal
     kind,
     agent,
     cwd: typeof raw.cwd === "string" && raw.cwd ? raw.cwd : cwd,
+    nonce: typeof raw.nonce === "number" ? raw.nonce : 0,
   };
 }
 
-function normalize(snapshot: unknown): WorkspaceSnapshot | null {
+export function normalizeSnapshot(snapshot: unknown): WorkspaceSnapshot | null {
   if (!snapshot || typeof snapshot !== "object") return null;
   const raw = snapshot as Record<string, unknown>;
   if (!Array.isArray(raw.workspaces)) return null;
 
   const workspaces: Workspace[] = [];
+  const workspaceIds = new Set<string>();
   for (const item of raw.workspaces) {
     if (!item || typeof item !== "object") continue;
     const value = item as Record<string, unknown>;
@@ -103,10 +110,18 @@ function normalize(snapshot: unknown): WorkspaceSnapshot | null {
           .slice(0, MAX_PANES)
       : [];
     if (terminals.length === 0) terminals.push(makeTerminal(path, 1));
+    const terminalIds = new Set<string>();
+    for (const terminal of terminals) {
+      if (terminalIds.has(terminal.id)) terminal.id = newId();
+      terminalIds.add(terminal.id);
+    }
     const count = isLayoutCount(value.layout as number) ? (value.layout as LayoutCount) : 1;
     const layout = layoutForCount(Math.min(count, terminals.length));
+    let id = typeof value.id === "string" && value.id ? value.id : newId();
+    if (workspaceIds.has(id)) id = newId();
+    workspaceIds.add(id);
     workspaces.push({
-      id: typeof value.id === "string" && value.id ? value.id : newId(),
+      id,
       name:
         typeof value.name === "string" && value.name ? value.name : baseName(path) || "Workspace",
       path,
@@ -128,7 +143,7 @@ export const useStore = create<StoreState>((set, get) => ({
   hydrated: false,
 
   hydrate: (snapshot) => {
-    const normalized = normalize(snapshot);
+    const normalized = normalizeSnapshot(snapshot);
     if (!normalized) return;
     const active = normalized.workspaces.find(
       (workspace) => workspace.id === normalized.activeWorkspaceId,
@@ -198,7 +213,20 @@ export const useStore = create<StoreState>((set, get) => ({
     });
   },
 
-  setLayout: (count) => {
+  openFolder: (path) => {
+    const state = get();
+    const existing = state.workspaces.find((workspace) => workspace.path === path);
+    if (existing) {
+      set({
+        activeWorkspaceId: existing.id,
+        focusedTerminalId: existing.terminals[0]?.id ?? null,
+      });
+      return;
+    }
+    get().addWorkspace(path);
+  },
+
+  setLayout: (count, cwd) => {
     const state = get();
     const workspace = state.workspaces.find((item) => item.id === state.activeWorkspaceId);
     if (!workspace) return;
@@ -208,7 +236,7 @@ export const useStore = create<StoreState>((set, get) => ({
     const terminals = workspace.terminals.slice(0, next);
     let number = nextTerminalNumber(terminals);
     for (let index = terminals.length; index < next; index += 1) {
-      terminals.push(makeTerminal(workspace.path, number));
+      terminals.push(makeTerminal(cwd ?? workspace.path, number));
       number += 1;
     }
     const focused = terminals.some((terminal) => terminal.id === state.focusedTerminalId)
@@ -224,7 +252,7 @@ export const useStore = create<StoreState>((set, get) => ({
     });
   },
 
-  addTerminal: (kind, agent) => {
+  addTerminal: (kind, agent, cwd) => {
     const state = get();
     const workspace = state.workspaces.find((item) => item.id === state.activeWorkspaceId);
     if (!workspace || workspace.terminals.length >= MAX_PANES) return;
@@ -237,9 +265,10 @@ export const useStore = create<StoreState>((set, get) => ({
             title: agent.name,
             kind: "agent",
             agent: agent.binary,
-            cwd: workspace.path,
+            cwd: cwd ?? workspace.path,
+            nonce: 0,
           }
-        : makeTerminal(workspace.path, nextTerminalNumber(workspace.terminals));
+        : makeTerminal(cwd ?? workspace.path, nextTerminalNumber(workspace.terminals));
     set({
       workspaces: withWorkspace(state.workspaces, workspace.id, (item) => ({
         ...item,
@@ -248,6 +277,69 @@ export const useStore = create<StoreState>((set, get) => ({
       })),
       focusedTerminalId: terminal.id,
     });
+  },
+
+  runAgent: async (binary, name) => {
+    const state = get();
+    const workspace = state.workspaces.find((item) => item.id === state.activeWorkspaceId);
+    if (!workspace) return;
+    const targetId = workspace.terminals.some(
+      (terminal) => terminal.id === state.focusedTerminalId,
+    )
+      ? state.focusedTerminalId
+      : (workspace.terminals[0]?.id ?? null);
+    if (!targetId) return;
+    await closePty(targetId).catch(() => {});
+    set((current) => ({
+      workspaces: withWorkspace(current.workspaces, workspace.id, (item) => ({
+        ...item,
+        terminals: item.terminals.map((terminal) =>
+          terminal.id === targetId
+            ? {
+                ...terminal,
+                kind: "agent",
+                agent: binary,
+                title: name,
+                nonce: terminal.nonce + 1,
+              }
+            : terminal,
+        ),
+      })),
+      focusedTerminalId: targetId,
+    }));
+  },
+
+  runShell: async () => {
+    const state = get();
+    const workspace = state.workspaces.find((item) => item.id === state.activeWorkspaceId);
+    if (!workspace) return;
+    const targetId = workspace.terminals.some(
+      (terminal) => terminal.id === state.focusedTerminalId,
+    )
+      ? state.focusedTerminalId
+      : (workspace.terminals[0]?.id ?? null);
+    if (!targetId) return;
+    await closePty(targetId).catch(() => {});
+    set((current) => ({
+      workspaces: withWorkspace(current.workspaces, workspace.id, (item) => {
+        const others = item.terminals.filter((terminal) => terminal.id !== targetId);
+        return {
+          ...item,
+          terminals: item.terminals.map((terminal) =>
+            terminal.id === targetId
+              ? {
+                  ...terminal,
+                  kind: "shell",
+                  agent: undefined,
+                  title: `Terminal ${nextTerminalNumber(others)}`,
+                  nonce: terminal.nonce + 1,
+                }
+              : terminal,
+          ),
+        };
+      }),
+      focusedTerminalId: targetId,
+    }));
   },
 
   closeTerminal: (id) => {

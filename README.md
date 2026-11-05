@@ -22,13 +22,25 @@ pnpm tauri build
 
 The app installs to `~/.local/bin/ecox` with a desktop entry. No root required.
 
+## Open a project from a shell
+
+```bash
+eco .
+eco ~/Developer/my-project
+```
+
+`eco` focuses the running window and opens that folder as a workspace. If the app is closed, it starts with that folder and its first terminal.
+
 ## Features
 
 - Tiled terminals with layouts from 1 to 6 panes.
-- Agent launcher for OpenCode, Codex, Claude Code and Gemini CLI, detected from PATH.
+- Every new terminal asks for its folder. The first terminal opens in the workspace project folder.
+- Agent launcher for OpenCode, Codex, Claude Code and Gemini CLI, detected from PATH. The agent runs in the selected pane.
+- Screenshots panel with the latest three captures. Click to preview, drag into any terminal, or insert the path.
+- Selected pane has a tomato border.
 - Workspace folders, persisted layout and session restore.
 - Full keyboard control: Ctrl T, Ctrl W, Ctrl Shift W, Ctrl 1 to 6.
-- Bundled Inter and JetBrains Mono fonts. No network at runtime.
+- Bundled Inter, JetBrains Mono and Noto Sans Bengali, plus local symbol and emoji fallbacks. No network at runtime.
 
 ## Layout
 

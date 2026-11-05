@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
 import { EmptyState } from "./components/EmptyState";
 import { Sidebar } from "./components/Sidebar";
@@ -7,6 +8,7 @@ import { TooltipProvider } from "./components/ui/tooltip";
 import {
   detectAgents,
   homeDir,
+  launchDir,
   loadWorkspace,
   saveWorkspace,
   type Agent,
@@ -28,23 +30,43 @@ export function App() {
     let cancelled = false;
     void (async () => {
       try {
-        const [snapshot, detected, home] = await Promise.all([
+        const [snapshot, detected, home, launch] = await Promise.all([
           loadWorkspace(),
           detectAgents(),
           homeDir(),
+          launchDir().catch(() => null),
         ]);
         if (cancelled) return;
         setAgents(detected);
         useStore.getState().hydrate(snapshot);
-        if (!useStore.getState().hydrated) useStore.getState().boot(home);
+        if (useStore.getState().hydrated) {
+          if (launch) useStore.getState().openFolder(launch);
+        } else {
+          useStore.getState().boot(launch ?? home);
+        }
       } catch {
         if (cancelled) return;
-        const home = await homeDir().catch(() => "/");
-        useStore.getState().boot(home);
+        useStore.getState().boot(await homeDir().catch(() => "/"));
       }
     })();
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    void listen<string>("open-directory", (event) => {
+      const path = event.payload;
+      if (!path) return;
+      const store = useStore.getState();
+      if (store.hydrated) store.openFolder(path);
+      else store.boot(path);
+    }).then((unlisten) => {
+      stop = unlisten;
+    });
+    return () => {
+      stop?.();
     };
   }, []);
 
@@ -120,13 +142,17 @@ export function App() {
 
   return (
     <TooltipProvider delayDuration={350} skipDelayDuration={100}>
-      <div className="flex h-full w-full overflow-hidden bg-ink text-fg">
-        <Sidebar agents={agents} collapsed={collapsed} onToggle={toggleSidebar} />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <TopBar collapsed={collapsed} onToggleSidebar={toggleSidebar} />
-          <main className="min-h-0 flex-1">{hasWorkspace ? <TerminalGrid /> : <EmptyState />}</main>
+      {!hydrated ? (
+        <div className="h-full w-full bg-ink" />
+      ) : (
+        <div className="flex h-full w-full overflow-hidden bg-ink text-fg">
+          <Sidebar agents={agents} collapsed={collapsed} onToggle={toggleSidebar} />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <TopBar collapsed={collapsed} onToggleSidebar={toggleSidebar} />
+            <main className="min-h-0 flex-1">{hasWorkspace ? <TerminalGrid /> : <EmptyState />}</main>
+          </div>
         </div>
-      </div>
+      )}
     </TooltipProvider>
   );
 }

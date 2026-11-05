@@ -1,11 +1,29 @@
 mod agents;
 mod pty;
+mod screenshots;
 mod workspace;
 
 use pty::{PtyManager, SessionSpec};
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+struct LaunchDir(Option<String>);
+
+fn dir_from_args(args: &[String], cwd: &str) -> Option<String> {
+    let raw = args.iter().skip(1).find(|arg| !arg.starts_with('-'))?;
+    let candidate = PathBuf::from(raw);
+    let absolute = if candidate.is_absolute() {
+        candidate
+    } else {
+        Path::new(cwd).join(candidate)
+    };
+    let resolved = std::fs::canonicalize(absolute).ok()?;
+    resolved
+        .is_dir()
+        .then(|| resolved.to_string_lossy().to_string())
+}
 
 #[tauri::command]
 fn detect_agents() -> Vec<agents::Agent> {
@@ -30,8 +48,13 @@ fn attach_terminal(
     manager: State<'_, PtyManager>,
     id: String,
     on_output: Channel<String>,
-) -> Result<String, String> {
+) -> Result<pty::AttachResult, String> {
     manager.attach(&id, on_output)
+}
+
+#[tauri::command]
+fn detach_terminal(manager: State<'_, PtyManager>, id: String) {
+    manager.detach(&id);
 }
 
 #[tauri::command]
@@ -72,23 +95,53 @@ fn home_dir(app: AppHandle) -> String {
         .unwrap_or_else(|_| "/".into())
 }
 
+#[tauri::command]
+fn launch_dir(state: State<'_, LaunchDir>) -> Option<String> {
+    state.0.clone()
+}
+
+#[tauri::command]
+fn list_screenshots(app: AppHandle, limit: Option<usize>) -> Vec<screenshots::Screenshot> {
+    screenshots::list(&app, limit.unwrap_or(3).clamp(1, 12))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let args: Vec<String> = std::env::args().collect();
+    let cwd = std::env::current_dir()
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_else(|_| ".".into());
+    let launch = dir_from_args(&args, &cwd);
+
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            if let Some(dir) = dir_from_args(&argv, &cwd) {
+                let _ = app.emit("open-directory", dir);
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(PtyManager::default())
+        .manage(LaunchDir(launch))
         .invoke_handler(tauri::generate_handler![
             detect_agents,
             create_terminal,
             attach_terminal,
+            detach_terminal,
             write_terminal,
             resize_terminal,
             close_terminal,
             save_workspace,
             load_workspace,
-            home_dir
+            home_dir,
+            launch_dir,
+            list_screenshots
         ])
         .build(tauri::generate_context!())
         .expect("error while building Eco X Workspace");

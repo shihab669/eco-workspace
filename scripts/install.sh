@@ -12,6 +12,17 @@ fi
 
 install -Dm755 "$BIN" "$PREFIX/bin/ecox"
 
+cat > "$PREFIX/bin/eco" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+dir="${1:-$PWD}"
+if [[ "$dir" != /* ]]; then
+  dir="$PWD/$dir"
+fi
+exec "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ecox" "$dir"
+EOF
+chmod 755 "$PREFIX/bin/eco"
+
 for size in 32 128 256 512; do
   install -Dm644 "$ROOT/src-tauri/icons/${size}x${size}.png" \
     "$PREFIX/share/icons/hicolor/${size}x${size}/apps/ecox.png"
@@ -23,7 +34,7 @@ cat > "$PREFIX/share/applications/ecox.desktop" <<EOF
 Type=Application
 Name=Eco X Workspace
 Comment=Terminal workspace for coding agents
-Exec=${PREFIX}/bin/ecox
+Exec="${PREFIX}/bin/ecox"
 Icon=ecox
 Terminal=false
 Categories=Development;Utility;

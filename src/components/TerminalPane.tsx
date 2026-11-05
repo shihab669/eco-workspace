@@ -11,10 +11,11 @@ import {
   attachTerminal,
   closeTerminal,
   createTerminal,
+  detachTerminal,
   resizeTerminal,
   writeTerminal,
 } from "../lib/backend";
-import { cn } from "../lib/utils";
+import { cn, shellQuote } from "../lib/utils";
 import { useStore, type TerminalModel } from "../store";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -47,6 +48,7 @@ type Status = "starting" | "running" | "exited" | "error";
 
 export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; focused: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const termRef = useRef<XTerm | null>(null);
   const [status, setStatus] = useState<Status>("starting");
   const [error, setError] = useState("");
   const [generation, setGeneration] = useState(0);
@@ -54,18 +56,25 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
   const closePane = useStore((state) => state.closeTerminal);
 
   useEffect(() => {
+    if (focused) termRef.current?.focus();
+  }, [focused]);
+
+  useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
     const term = new XTerm({
-      fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
+      fontFamily:
+        '"JetBrains Mono Variable", "Noto Sans Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans Symbols 2", "Noto Sans Bengali", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Color Emoji", monospace',
       fontSize: 13,
-      lineHeight: 1.35,
+      lineHeight: 1,
       letterSpacing: 0,
       scrollback: 5000,
-      cursorBlink: true,
+      cursorBlink: false,
       cursorStyle: "block",
       allowTransparency: false,
+      drawBoldTextInBrightColors: true,
+      customGlyphs: true,
       theme: THEME,
     });
     const fit = new FitAddon();
@@ -77,9 +86,12 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
       }),
     );
     term.open(host);
+    termRef.current = term;
 
     let disposed = false;
     let frame = 0;
+    let lastCols = 0;
+    let lastRows = 0;
 
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown" || !event.ctrlKey || !event.shiftKey) return true;
@@ -111,6 +123,9 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
       } catch {
         return;
       }
+      if (term.cols === lastCols && term.rows === lastRows) return;
+      lastCols = term.cols;
+      lastRows = term.rows;
       void resizeTerminal(terminal.id, term.cols, term.rows).catch(() => {});
     };
 
@@ -119,32 +134,52 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
       frame = window.requestAnimationFrame(applySize);
     };
 
+    let streamReady = false;
+    const pending: string[] = [];
+
     const openChannel = () => {
       const next = new Channel<string>();
       next.onmessage = (chunk) => {
-        if (!disposed) term.write(chunk);
+        if (disposed) return;
+        if (streamReady) term.write(chunk);
+        else pending.push(chunk);
       };
       return next;
+    };
+
+    const flushPending = () => {
+      streamReady = true;
+      for (const chunk of pending.splice(0)) term.write(chunk);
     };
 
     const start = async () => {
       term.reset();
       setStatus("starting");
       setError("");
+      await document.fonts?.load('13px "JetBrains Mono Variable"').catch(() => {});
+      await document.fonts?.ready.catch(() => {});
+      if (disposed) return;
+      try {
+        fit.fit();
+      } catch {
+        // the pane may still be hidden during a layout change
+      }
       const spec = {
         cwd: terminal.cwd,
         command: terminal.kind === "agent" ? (terminal.agent ?? undefined) : undefined,
       };
       try {
-        const snapshot = await attachTerminal(terminal.id, openChannel());
+        const attached = await attachTerminal(terminal.id, openChannel());
         if (disposed) return;
-        if (snapshot) term.write(snapshot);
-        setStatus("running");
+        if (attached.snapshot) term.write(attached.snapshot);
+        flushPending();
+        setStatus(attached.running ? "running" : "exited");
       } catch {
         try {
           fit.fit();
           await createTerminal(terminal.id, spec, term.cols, term.rows, openChannel());
           if (disposed) return;
+          flushPending();
           setStatus("running");
         } catch (reason) {
           if (disposed) return;
@@ -166,6 +201,23 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
     resizeObserver.observe(host);
     window.addEventListener("resize", scheduleFit);
 
+    const attachFile = (event: Event) => {
+      const path = (event as CustomEvent<string>).detail;
+      if (!path || useStore.getState().focusedTerminalId !== terminal.id) return;
+      term.paste(`${shellQuote(path)} `);
+      term.focus();
+    };
+    window.addEventListener("ecox:attach-file", attachFile);
+
+    const attachFileTo = (event: Event) => {
+      const detail = (event as CustomEvent<{ path: string; id: string }>).detail;
+      if (!detail || detail.id !== terminal.id) return;
+      term.paste(`${shellQuote(detail.path)} `);
+      term.focus();
+      useStore.getState().focusTerminal(terminal.id);
+    };
+    window.addEventListener("ecox:attach-file-to", attachFileTo);
+
     let stopExit: (() => void) | undefined;
     void listen<string>("terminal-exit", (event) => {
       if (event.payload === terminal.id) setStatus("exited");
@@ -185,12 +237,16 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
       window.cancelAnimationFrame(frame);
       window.removeEventListener("resize", scheduleFit);
       resizeObserver.disconnect();
+      window.removeEventListener("ecox:attach-file", attachFile);
+      window.removeEventListener("ecox:attach-file-to", attachFileTo);
       dataDisposable.dispose();
       stopExit?.();
+      termRef.current = null;
       term.dispose();
+      void detachTerminal(terminal.id).catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [terminal.id, generation]);
+  }, [terminal.id, terminal.nonce, generation]);
 
   const restart = async () => {
     await closeTerminal(terminal.id).catch(() => {});
@@ -200,17 +256,38 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
 
   return (
     <section
+      data-terminal-id={terminal.id}
       className={cn(
         "flex h-full min-h-0 flex-col overflow-hidden rounded-lg border bg-panel-soft transition-colors duration-150",
-        focused ? "border-white/20" : "border-line",
+        focused ? "border-tomato ring-1 ring-tomato/25" : "border-line",
       )}
       onMouseDown={() => focusTerminal(terminal.id)}
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes("text/plain")) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }
+      }}
+      onDrop={(event) => {
+        const path = event.dataTransfer.getData("text/plain");
+        if (!path) return;
+        event.preventDefault();
+        termRef.current?.paste(`${shellQuote(path)} `);
+        termRef.current?.focus();
+        focusTerminal(terminal.id);
+      }}
     >
       <header className="flex h-8 shrink-0 items-center gap-2 border-b border-line bg-panel px-2.5">
         {terminal.kind === "agent" ? (
-          <Bot className="size-3.5 text-muted" strokeWidth={1.8} />
+          <Bot
+            className={cn("size-3.5", focused ? "text-tomato" : "text-muted")}
+            strokeWidth={1.8}
+          />
         ) : (
-          <SquareTerminal className="size-3.5 text-muted" strokeWidth={1.8} />
+          <SquareTerminal
+            className={cn("size-3.5", focused ? "text-tomato" : "text-muted")}
+            strokeWidth={1.8}
+          />
         )}
         <span className="min-w-0 flex-1 truncate text-xs text-fg/90">{terminal.title}</span>
         <Tooltip>

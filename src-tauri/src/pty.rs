@@ -65,10 +65,18 @@ pub struct SessionSpec {
     pub command: Option<String>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachResult {
+    pub snapshot: String,
+    pub running: bool,
+}
+
 struct Stream {
     buffer: RingBuffer,
     channel: Option<Channel<String>>,
     active: bool,
+    exited: bool,
 }
 
 struct Session {
@@ -76,6 +84,66 @@ struct Session {
     writer: Box<dyn Write + Send>,
     child: Box<dyn Child + Send + Sync>,
     stream: Arc<Mutex<Stream>>,
+}
+
+#[cfg(target_os = "linux")]
+fn session_pids(session_id: u32) -> Vec<i32> {
+    let mut pids = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return pids;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|value| value.parse::<i32>().ok()) else {
+            continue;
+        };
+        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+            continue;
+        };
+        let Some((_, rest)) = stat.rsplit_once(')') else {
+            continue;
+        };
+        let fields: Vec<&str> = rest.split_whitespace().collect();
+        if fields.len() > 3 && fields[3].parse::<u32>().ok() == Some(session_id) {
+            pids.push(pid);
+        }
+    }
+    pids
+}
+
+fn kill_session(session_id: u32) {
+    #[cfg(target_os = "linux")]
+    {
+        let self_pid = std::process::id();
+        if session_id == self_pid {
+            return;
+        }
+        unsafe {
+            libc::kill(-(session_id as i32), libc::SIGKILL);
+        }
+        for pid in session_pids(session_id) {
+            if pid as u32 == self_pid {
+                continue;
+            }
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = session_id;
+    }
+}
+
+impl Session {
+    fn terminate(&mut self) {
+        if let Some(pid) = self.child.process_id() {
+            kill_session(pid);
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 #[derive(Default)]
@@ -142,6 +210,7 @@ impl PtyManager {
             buffer: RingBuffer::new(),
             channel: Some(channel),
             active: true,
+            exited: false,
         }));
 
         let reader_stream = Arc::clone(&stream);
@@ -170,10 +239,13 @@ impl PtyManager {
                     Err(_) => break,
                 }
             }
-            let still_current = reader_stream
-                .lock()
-                .map(|guard| guard.active)
-                .unwrap_or(false);
+            let still_current = match reader_stream.lock() {
+                Ok(mut guard) => {
+                    guard.exited = true;
+                    guard.active
+                }
+                Err(_) => false,
+            };
             if still_current {
                 let _ = exit_handle.emit("terminal-exit", exit_id);
             }
@@ -196,13 +268,27 @@ impl PtyManager {
         Ok(())
     }
 
-    pub fn attach(&self, id: &str, channel: Channel<String>) -> Result<String, String> {
+    pub fn attach(&self, id: &str, channel: Channel<String>) -> Result<AttachResult, String> {
         let sessions = self.sessions.lock().map_err(|_| "state poisoned".to_string())?;
         let session = sessions.get(id).ok_or_else(|| "session not running".to_string())?;
         let mut stream = session.stream.lock().map_err(|_| "state poisoned".to_string())?;
         let snapshot = stream.buffer.snapshot();
+        let running = !stream.exited;
         stream.channel = Some(channel);
-        Ok(snapshot)
+        Ok(AttachResult { snapshot, running })
+    }
+
+    pub fn detach(&self, id: &str) {
+        let Ok(sessions) = self.sessions.lock() else {
+            return;
+        };
+        let Some(session) = sessions.get(id) else {
+            return;
+        };
+        let Ok(mut stream) = session.stream.lock() else {
+            return;
+        };
+        stream.channel = None;
     }
 
     pub fn write(&self, id: &str, data: &str) -> Result<(), String> {
@@ -234,13 +320,13 @@ impl PtyManager {
             Ok(s) => s,
             Err(_) => return,
         };
-        if let Some(session) = sessions.remove(id) {
+        if let Some(mut session) = sessions.remove(id) {
             if let Ok(mut stream) = session.stream.lock() {
                 stream.active = false;
+                stream.exited = true;
                 stream.channel = None;
             }
-            let mut child = session.child;
-            let _ = child.kill();
+            session.terminate();
         }
     }
 
@@ -249,13 +335,13 @@ impl PtyManager {
             Ok(s) => s,
             Err(_) => return,
         };
-        for (_, session) in sessions.drain() {
+        for (_, mut session) in sessions.drain() {
             if let Ok(mut stream) = session.stream.lock() {
                 stream.active = false;
+                stream.exited = true;
                 stream.channel = None;
             }
-            let mut child = session.child;
-            let _ = child.kill();
+            session.terminate();
         }
     }
 }
@@ -291,6 +377,47 @@ mod tests {
         let (text, carry) = decode_utf8(&[0xff, b'a']);
         assert!(text.contains('a'));
         assert!(carry.is_empty());
+    }
+
+    #[test]
+    fn ring_trim_lands_inside_multibyte_char() {
+        let mut ring = RingBuffer::new();
+        ring.push("€".as_bytes());
+        ring.push(&vec![b'A'; RING_CAPACITY - 1]);
+        let snapshot = ring.snapshot();
+        assert!(ring.data.len() <= RING_CAPACITY);
+        assert!(ring.data.len() >= RING_CAPACITY - 3);
+        assert!(!snapshot.contains('\u{FFFD}'));
+        assert!(snapshot.starts_with('A'));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn kill_session_stops_hup_ignoring_child() {
+        use std::time::Duration;
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.arg("-c");
+        cmd.arg("trap '' HUP; sleep 30");
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        let pid = child.process_id().unwrap();
+        assert!(!session_pids(pid).is_empty());
+        kill_session(pid);
+        let _ = child.wait();
+        for _ in 0..40 {
+            if session_pids(pid).is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(session_pids(pid).is_empty());
     }
 
     #[test]

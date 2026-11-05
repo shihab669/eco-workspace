@@ -1,9 +1,18 @@
 import { LayoutGrid, PanelLeft, Plus } from "lucide-react";
+import { useState } from "react";
 import type { LayoutCount } from "../lib/layout";
+import { cn } from "../lib/utils";
+import { pickWorkspaceFolder } from "../lib/workspace-picker";
 import { useStore } from "../store";
 import { Button } from "./ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "./ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
-import { cn } from "../lib/utils";
 
 const LAYOUTS: LayoutCount[] = [1, 2, 3, 4, 5, 6];
 
@@ -19,6 +28,7 @@ export function TopBar({
   );
   const setLayout = useStore((state) => state.setLayout);
   const addTerminal = useStore((state) => state.addTerminal);
+  const [pending, setPending] = useState(0);
 
   if (!workspace) {
     return (
@@ -30,6 +40,35 @@ export function TopBar({
   }
 
   const full = workspace.terminals.length >= 6;
+  const busy = pending > 0;
+
+  const requestTerminals = (count: number) => {
+    if (busy || full) return;
+    const allowed = Math.min(count, 6 - workspace.terminals.length);
+    if (allowed > 0) setPending(allowed);
+  };
+
+  const requestLayout = (count: LayoutCount) => {
+    if (busy) return;
+    if (count < workspace.terminals.length) {
+      setLayout(count);
+      return;
+    }
+    if (count > workspace.terminals.length) {
+      requestTerminals(count - workspace.terminals.length);
+    }
+  };
+
+  const placeTerminal = async (sameFolder: boolean) => {
+    let cwd = workspace.path;
+    if (!sameFolder) {
+      const picked = await pickWorkspaceFolder().catch(() => null);
+      if (!picked) return;
+      cwd = picked;
+    }
+    addTerminal("shell", undefined, cwd);
+    setPending((value) => Math.max(0, value - 1));
+  };
 
   return (
     <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-line px-3">
@@ -60,10 +99,11 @@ export function TopBar({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                onClick={() => setLayout(count)}
+                disabled={busy && count !== workspace.layout}
+                onClick={() => requestLayout(count)}
                 aria-label={`${count} panes`}
                 className={cn(
-                  "h-6 w-7 rounded text-[11px] font-medium transition-colors duration-150",
+                  "h-6 w-7 rounded text-[11px] font-medium transition-colors duration-150 disabled:opacity-40",
                   workspace.layout === count
                     ? "bg-fg text-ink"
                     : "text-muted hover:bg-white/[0.07] hover:text-fg",
@@ -81,12 +121,35 @@ export function TopBar({
         variant="secondary"
         size="sm"
         className="h-7"
-        disabled={full}
-        onClick={() => addTerminal("shell")}
+        disabled={full || busy}
+        onClick={() => requestTerminals(1)}
       >
         <Plus className="size-3.5" strokeWidth={1.8} />
         New
       </Button>
+
+      <Dialog open={pending > 0} onOpenChange={(open) => setPending(open ? pending : 0)}>
+        <DialogContent>
+          <DialogTitle>New terminal</DialogTitle>
+          <DialogDescription>
+            Open in {workspace.name} or choose another folder.
+          </DialogDescription>
+          <p className="truncate pt-1 text-[11px] text-muted/70">{workspace.path}</p>
+          <div className="mt-5 flex items-center justify-end gap-2">
+            <DialogClose asChild>
+              <Button variant="ghost" size="sm">
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button variant="secondary" size="sm" onClick={() => void placeTerminal(false)}>
+              Choose folder
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => void placeTerminal(true)}>
+              Same folder
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </header>
   );
 }

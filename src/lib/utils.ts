@@ -14,3 +14,7 @@ export function baseName(path: string) {
   const parts = path.split("/").filter(Boolean);
   return parts[parts.length - 1] ?? path;
 }
+
+export function shellQuote(value: string) {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
