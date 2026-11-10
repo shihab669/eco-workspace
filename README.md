@@ -30,7 +30,13 @@ curl -fsSL https://echoxcode.com/echox/install.sh | bash
 
 Downloads the release tarball over HTTPS, verifies its SHA-256, then installs the app, the `echox` command, the icons and the desktop entry under `~/.local`. No root, no build tools.
 
-Release files live in `/opt/echox-releases` on the VPS and are served at `https://echoxcode.com/echox/` with HTTP redirected to HTTPS. A new version means: bump the version, build, repack the tarball, update the checksum, upload, and bump `VERSION` in the hosted `install.sh`.
+Release files live in `/opt/echox-releases` on the VPS and are served at `https://echoxcode.com/echox/` with HTTP redirected to HTTPS. `/echox/latest.json` always names the current build, and the install page reads it on load, so publishing a release needs no website rebuild:
+
+```bash
+./scripts/release.sh 0.1.3
+```
+
+The publish script builds, packages, writes the checksum and `latest.json`, uploads, and repoints the `latest` symlinks. The installer is distro agnostic: it needs only a shell, `tar` and a SHA-256 tool, so Ubuntu, Debian, Mint, Fedora, Arch, openSUSE and NixOS all use the same command.
 
 ## Open a project from a shell
 
