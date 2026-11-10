@@ -2,9 +2,12 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   Bot,
+  Check,
   CloudUpload,
   Copy,
+  Eraser,
   Folder,
+  Loader2,
   MoreHorizontal,
   PanelLeft,
   Plus,
@@ -17,9 +20,12 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Agent, Screenshot } from "../lib/backend";
-import { listScreenshots } from "../lib/backend";
-import { deleteShot, remoteShot, shotsTarget, uploadShot } from "../lib/shots";
+import { listScreenshots, terminalActivity } from "../lib/backend";
+import { deleteAllRemoteShots, deleteShot, remoteShot, shotsTarget, uploadShot } from "../lib/shots";
+import { workspaceBusy } from "../lib/activity";
+import type { ActivityMap } from "../lib/activity";
 import { useStore } from "../store";
+import type { Workspace } from "../store";
 import { AddWorkspaceDialog } from "./AddWorkspaceDialog";
 import { Button } from "./ui/button";
 import {
@@ -53,6 +59,26 @@ export function Sidebar({
   const runShell = useStore((state) => state.runShell);
   const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId);
   const [addOpen, setAddOpen] = useState(false);
+  const [activity, setActivity] = useState<ActivityMap>({});
+
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      const list = await terminalActivity().catch(() => []);
+      if (!alive) return;
+      const next: ActivityMap = {};
+      for (const item of list) next[item.id] = item;
+      setActivity(next);
+    };
+    void tick();
+    const timer = window.setInterval(() => void tick(), 2000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const isBusy = (workspace: Workspace) => workspaceBusy(workspace, activity);
 
   return (
     <aside
@@ -126,7 +152,15 @@ export function Sidebar({
                     <Folder className="size-3.5 shrink-0 text-muted" strokeWidth={1.8} />
                   )}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs text-fg/90">{workspace.name}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="min-w-0 truncate text-xs text-fg/90">{workspace.name}</span>
+                      {isBusy(workspace) ? (
+                        <span className="flex shrink-0 items-center gap-1 text-[9px] leading-none text-tomato">
+                          <span className="size-1.5 rounded-full bg-tomato" />
+                          running
+                        </span>
+                      ) : null}
+                    </span>
                     <span className="block truncate text-[10px] text-muted/70">
                       {workspace.path}
                     </span>
@@ -226,11 +260,13 @@ function ScreenshotSection() {
   const [preview, setPreview] = useState<Screenshot | null>(null);
   const [browse, setBrowse] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [uploading, setUploading] = useState<Set<string>>(() => new Set());
   const [notice, setNotice] = useState("");
+  const [revision, setRevision] = useState(0);
   const [ghost, setGhost] = useState<{ shot: Screenshot; x: number; y: number } | null>(null);
-  const [uploads, setUploads] = useState(0);
   const suppressClick = useRef(false);
   const canUpload = shotsTarget() !== null;
+  void revision;
 
   const startDrag = (shot: Screenshot) => (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -264,23 +300,9 @@ function ScreenshotSection() {
     window.addEventListener("pointerup", up, { once: true });
   };
 
-  const publish = async (items: Screenshot[]) => {
-    if (shotsTarget() === null) return;
-    for (const shot of items) {
-      try {
-        await uploadShot(shot.path);
-        setUploads((value) => value + 1);
-      } catch (reason) {
-        setNotice(`Upload failed: ${String(reason).slice(0, 90)}`);
-        return;
-      }
-    }
-  };
-
   const refresh = async () => {
     const latest = await listScreenshots(60).catch(() => []);
     setShots(latest);
-    void publish(latest.slice(0, 3));
   };
 
   useEffect(() => {
@@ -294,8 +316,34 @@ function ScreenshotSection() {
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const markUploading = (path: string, active: boolean) => {
+    setUploading((current) => {
+      const next = new Set(current);
+      if (active) next.add(path);
+      else next.delete(path);
+      return next;
+    });
+  };
+
+  const uploadOne = async (shot: Screenshot) => {
+    if (!shotsTarget()) {
+      setNotice("Add an SSH workspace to upload.");
+      return;
+    }
+    markUploading(shot.path, true);
+    setNotice("");
+    try {
+      await uploadShot(shot.path);
+      setRevision((value) => value + 1);
+      setNotice("Uploaded to server");
+    } catch (reason) {
+      setNotice(`Upload failed: ${String(reason).slice(0, 90)}`);
+    } finally {
+      markUploading(shot.path, false);
+    }
+  };
 
   const removeShot = async (shot: Screenshot) => {
     if (!window.confirm(`Delete ${shot.name} from this computer and the server?`)) return;
@@ -303,8 +351,27 @@ function ScreenshotSection() {
     try {
       await deleteShot(shot.path);
       setNotice("Screenshot deleted");
+      setRevision((value) => value + 1);
       if (preview?.path === shot.path) setPreview(null);
       await refresh();
+    } catch (reason) {
+      setNotice(`Delete failed: ${String(reason).slice(0, 90)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeAllRemote = async () => {
+    if (!shotsTarget()) {
+      setNotice("Add an SSH workspace first.");
+      return;
+    }
+    if (!window.confirm("Delete every screenshot from the server?")) return;
+    setBusy("all");
+    try {
+      await deleteAllRemoteShots();
+      setNotice("All server screenshots deleted");
+      setRevision((value) => value + 1);
     } catch (reason) {
       setNotice(`Delete failed: ${String(reason).slice(0, 90)}`);
     } finally {
@@ -323,9 +390,20 @@ function ScreenshotSection() {
     window.dispatchEvent(new CustomEvent("ecox:attach-file", { detail: shot.path }));
   };
 
+  const isUploading = (path: string) => uploading.has(path);
+
+  const uploadIcon = (path: string, size: "sm" | "xs" = "sm") => {
+    const className = size === "sm" ? "size-3.5" : "size-3";
+    if (isUploading(path)) {
+      return <Loader2 className={`${className} animate-spin`} strokeWidth={1.8} />;
+    }
+    if (remoteShot(path)) {
+      return <Check className={className} strokeWidth={2} />;
+    }
+    return <CloudUpload className={className} strokeWidth={1.8} />;
+  };
+
   const shown = shots.slice(0, 3);
-  // uploads is a dependency marker so thumbnails re-render after a publish.
-  void uploads;
 
   return (
     <section>
@@ -360,7 +438,7 @@ function ScreenshotSection() {
                 <RotateCw className="size-3.5" strokeWidth={1.8} />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Refresh and upload</TooltipContent>
+            <TooltipContent>Refresh</TooltipContent>
           </Tooltip>
         </div>
       </div>
@@ -391,7 +469,11 @@ function ScreenshotSection() {
                 draggable={false}
                 className="h-full w-full object-cover"
               />
-              {isPublished(shot.path, uploads) ? (
+              {isUploading(shot.path) ? (
+                <span className="absolute inset-0 grid place-items-center bg-ink/60 text-tomato">
+                  <Loader2 className="size-4 animate-spin" strokeWidth={2} />
+                </span>
+              ) : remoteShot(shot.path) ? (
                 <span className="absolute right-1 top-1 grid size-4 place-items-center rounded-full bg-ink/85 text-tomato">
                   <CloudUpload className="size-2.5" strokeWidth={2} />
                 </span>
@@ -402,7 +484,7 @@ function ScreenshotSection() {
       )}
       <p className="px-2 pt-1.5 text-[10px] leading-relaxed text-muted/60">
         {canUpload
-          ? "Click to view, drag into a terminal. Uploads to the server."
+          ? "Drag into a terminal. Remote panes get the public link."
           : "Add an SSH workspace to publish public links."}
       </p>
       {notice ? (
@@ -452,6 +534,17 @@ function ScreenshotSection() {
           ) : null}
           <div className="flex items-center justify-between gap-3 pt-3">
             <div className="flex items-center gap-1">
+              {preview ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={isUploading(preview.path) || Boolean(remoteShot(preview.path))}
+                  onClick={() => void uploadOne(preview)}
+                >
+                  {uploadIcon(preview.path)}
+                  {remoteShot(preview.path) ? "Uploaded" : "Upload"}
+                </Button>
+              ) : null}
               {preview && remoteShot(preview.path) ? (
                 <Button variant="ghost" size="sm" onClick={() => void copyLink(preview.path)}>
                   <Copy className="size-3.5" strokeWidth={1.8} />
@@ -495,15 +588,31 @@ function ScreenshotSection() {
       </Dialog>
 
       <Dialog open={browse} onOpenChange={setBrowse}>
-        <DialogContent className="w-[820px] max-w-[calc(100vw-48px)] p-3">
-          <div className="flex items-center justify-between px-1 pb-2">
-            <DialogTitle className="text-xs font-medium text-muted">
+        <DialogContent className="w-[860px] max-w-[calc(100vw-48px)] p-3">
+          <div className="flex items-center justify-between gap-2 px-1 pb-2">
+            <DialogTitle className="min-w-0 truncate text-xs font-medium text-muted">
               All screenshots ({shots.length})
             </DialogTitle>
-            <Button variant="ghost" size="sm" onClick={() => void refresh()}>
-              <RotateCw className="size-3.5" strokeWidth={1.8} />
-              Refresh
-            </Button>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+                <RotateCw className="size-3.5" strokeWidth={1.8} />
+                Refresh
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-tomato/90"
+                disabled={busy === "all" || !canUpload}
+                onClick={() => void removeAllRemote()}
+              >
+                {busy === "all" ? (
+                  <Loader2 className="size-3.5 animate-spin" strokeWidth={1.8} />
+                ) : (
+                  <Eraser className="size-3.5" strokeWidth={1.8} />
+                )}
+                Delete all from server
+              </Button>
+            </div>
           </div>
           <div className="grid max-h-[62vh] grid-cols-3 gap-2 overflow-y-auto pr-1">
             {shots.map((shot) => {
@@ -520,11 +629,17 @@ function ScreenshotSection() {
                     <span className="min-w-0 flex-1 truncate text-[10px] text-muted">
                       {shot.name}
                     </span>
-                    {remote ? (
-                      <span className="grid size-4 place-items-center text-tomato/80">
-                        <CloudUpload className="size-2.5" strokeWidth={2} />
-                      </span>
-                    ) : null}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-6"
+                      aria-label={remote ? "Uploaded" : "Upload to server"}
+                      title={remote ? "Uploaded" : "Upload to server"}
+                      disabled={isUploading(shot.path) || Boolean(remote) || !canUpload}
+                      onClick={() => void uploadOne(shot)}
+                    >
+                      {uploadIcon(shot.path, "xs")}
+                    </Button>
                     <Button
                       variant="ghost"
                       size="icon"
@@ -568,14 +683,4 @@ function ScreenshotSection() {
       </Dialog>
     </section>
   );
-}
-
-function isPublished(path: string, _marker: number) {
-  try {
-    const raw = window.localStorage.getItem("ecox.shots.v1");
-    if (!raw) return false;
-    return Boolean((JSON.parse(raw) as Record<string, unknown>)[path]);
-  } catch {
-    return false;
-  }
 }

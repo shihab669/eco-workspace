@@ -49,6 +49,10 @@ export function deleteRemoteScreenshot(target: ShotsTarget, name: string) {
   return invoke<void>("remote_delete_file", { target, name });
 }
 
+export function deleteAllRemoteScreenshots(target: ShotsTarget) {
+  return invoke<void>("remote_delete_all", { target });
+}
+
 export function deleteScreenshot(path: string) {
   return invoke<void>("delete_screenshot", { path });
 }
@@ -90,6 +94,16 @@ export function createTerminal(
 export interface AttachResult {
   snapshot: string;
   running: boolean;
+}
+
+export interface TerminalActivity {
+  id: string;
+  running: boolean;
+  busy: boolean;
+}
+
+export function terminalActivity() {
+  return invoke<TerminalActivity[]>("terminal_activity");
 }
 
 export function attachTerminal(id: string, onOutput: Channel<string>) {

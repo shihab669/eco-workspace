@@ -1,9 +1,19 @@
 import { readImage } from "@tauri-apps/plugin-clipboard-manager";
-import { deleteRemoteScreenshot, deleteScreenshot, uploadScreenshotBase64, uploadScreenshotFile, type ShotsTarget } from "./backend";
-import { useStore, type SshTarget } from "../store";
+import {
+  deleteAllRemoteScreenshots,
+  deleteRemoteScreenshot,
+  deleteScreenshot,
+  uploadScreenshotBase64,
+  uploadScreenshotFile,
+  type ShotsTarget,
+} from "./backend";
+import { useStore } from "../store";
 import { parseSshCommand } from "./ssh-command";
 
 const STORE_KEY = "ecox.shots.v1";
+
+// Hosts that serve /ecox-shots. Other servers are not screenshot targets.
+const SHOTS_HOSTS = ["187.127.177.102", "assignment.shihabuddin.me"];
 
 export interface RemoteShot {
   name: string;
@@ -33,24 +43,22 @@ export function allRemoteShots(): ShotMap {
   return readMap();
 }
 
-export function sshConn(): SshTarget | null {
-  const found = sshWorkspace();
-  return found?.ssh ?? null;
-}
-
-function sshWorkspace() {
+export function shotsTarget(): ShotsTarget | null {
   const state = useStore.getState();
   const active = state.workspaces.find((item) => item.id === state.activeWorkspaceId);
-  if (active?.kind === "ssh" && active.ssh) return active;
-  return state.workspaces.find((item) => item.kind === "ssh" && item.ssh) ?? null;
-}
-
-export function shotsTarget(): ShotsTarget | null {
-  const workspace = sshWorkspace();
-  if (!workspace?.ssh) return null;
-  const parsed = parseSshCommand(workspace.ssh.command);
-  if (!parsed) return null;
-  return { conn: { ...parsed, password: workspace.ssh.password } };
+  const candidates = [
+    ...(active?.kind === "ssh" ? [active] : []),
+    ...state.workspaces.filter((item) => item.kind === "ssh" && item.id !== active?.id),
+  ];
+  for (const workspace of candidates) {
+    if (!workspace.ssh) continue;
+    const parsed = parseSshCommand(workspace.ssh.command);
+    if (!parsed) continue;
+    // Only the one server that serves the public screenshot directory.
+    if (!SHOTS_HOSTS.includes(parsed.host)) continue;
+    return { conn: { ...parsed, password: workspace.ssh.password } };
+  }
+  return null;
 }
 
 export function shotName(extension = "png") {
@@ -105,4 +113,10 @@ export async function deleteShot(path: string): Promise<void> {
   const map = readMap();
   delete map[path];
   writeMap(map);
+}
+
+export async function deleteAllRemoteShots(): Promise<void> {
+  const target = shotsTarget();
+  if (target) await deleteAllRemoteScreenshots(target);
+  writeMap({});
 }

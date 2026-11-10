@@ -188,6 +188,23 @@ pub async fn remote_delete_file(target: ShotsTarget, name: String) -> Result<(),
     .map_err(|e| format!("delete task failed: {e}"))?
 }
 
+#[tauri::command]
+pub async fn remote_delete_all(target: ShotsTarget) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !valid_dir(target.dir()) {
+            return Err(format!("invalid screenshots directory: {}", target.dir()));
+        }
+        let script = format!(
+            "set -e; find {} -maxdepth 1 -type f \\( -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' -o -name '*.webp' \\) -delete",
+            quote(target.dir())
+        );
+        run_ssh(&target.conn, &script, None)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("delete task failed: {e}"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

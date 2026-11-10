@@ -94,6 +94,42 @@ struct Session {
     writer: Box<dyn Write + Send>,
     child: Box<dyn Child + Send + Sync>,
     stream: Arc<Mutex<Stream>>,
+    pid: Option<u32>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Activity {
+    pub id: String,
+    pub running: bool,
+    pub busy: bool,
+}
+
+/// True when the pty foreground process group is not the shell itself,
+/// which means a command or agent owns the terminal.
+#[cfg(target_os = "linux")]
+fn foreground_busy(pid: Option<u32>) -> bool {
+    let Some(pid) = pid else {
+        return false;
+    };
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    let Some((_, rest)) = stat.rsplit_once(')') else {
+        return false;
+    };
+    let fields: Vec<&str> = rest.split_whitespace().collect();
+    if fields.len() < 6 {
+        return false;
+    }
+    let pgrp = fields[2].parse::<i32>().unwrap_or(0);
+    let tpgid = fields[5].parse::<i32>().unwrap_or(0);
+    tpgid > 0 && tpgid != pgrp
+}
+
+#[cfg(not(target_os = "linux"))]
+fn foreground_busy(_pid: Option<u32>) -> bool {
+    false
 }
 
 #[cfg(target_os = "linux")]
@@ -223,6 +259,7 @@ impl PtyManager {
             .slave
             .spawn_command(cmd)
             .map_err(|e| format!("could not start {shell}: {e}"))?;
+        let pid = child.process_id();
         drop(pair.slave);
 
         let mut reader = pair
@@ -291,9 +328,33 @@ impl PtyManager {
                 writer,
                 child,
                 stream,
+                pid,
             },
         );
         Ok(())
+    }
+
+    pub fn activity(&self) -> Vec<Activity> {
+        let Ok(sessions) = self.sessions.lock() else {
+            return Vec::new();
+        };
+        sessions
+            .iter()
+            .map(|(id, session)| {
+                let (running, busy) = match session.stream.lock() {
+                    Ok(stream) => (
+                        !stream.exited,
+                        !stream.exited && foreground_busy(session.pid),
+                    ),
+                    Err(_) => (false, false),
+                };
+                Activity {
+                    id: id.clone(),
+                    running,
+                    busy,
+                }
+            })
+            .collect()
     }
 
     pub fn attach(&self, id: &str, channel: Channel<String>) -> Result<AttachResult, String> {
@@ -417,6 +478,44 @@ mod tests {
         assert!(ring.data.len() >= RING_CAPACITY - 3);
         assert!(!snapshot.contains('\u{FFFD}'));
         assert!(snapshot.starts_with('A'));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn foreground_process_marks_session_busy() {
+        use std::time::Duration;
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut writer = pair.master.take_writer().unwrap();
+        let mut child = pair
+            .slave
+            .spawn_command(CommandBuilder::new("/bin/sh"))
+            .unwrap();
+        let pid = child.process_id();
+
+        let wait_for = |expected: bool| {
+            for _ in 0..60 {
+                if foreground_busy(pid) == expected {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            false
+        };
+
+        assert!(wait_for(false), "idle shell should not be busy");
+        writer.write_all(b"sleep 3\n").unwrap();
+        writer.flush().unwrap();
+        assert!(wait_for(true), "a running child should mark the session busy");
+
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     #[cfg(target_os = "linux")]

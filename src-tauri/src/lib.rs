@@ -79,6 +79,11 @@ fn close_terminal(manager: State<'_, PtyManager>, id: String) {
 }
 
 #[tauri::command]
+fn terminal_activity(manager: State<'_, PtyManager>) -> Vec<pty::Activity> {
+    manager.activity()
+}
+
+#[tauri::command]
 fn save_workspace(app: AppHandle, snapshot: Value) -> Result<(), String> {
     workspace::save(&app, &snapshot)
 }
@@ -143,6 +148,7 @@ pub fn run() {
             write_terminal,
             resize_terminal,
             close_terminal,
+            terminal_activity,
             save_workspace,
             load_workspace,
             home_dir,
@@ -151,7 +157,8 @@ pub fn run() {
             delete_screenshot,
             remote::remote_upload_file,
             remote::remote_upload_base64,
-            remote::remote_delete_file
+            remote::remote_delete_file,
+            remote::remote_delete_all
         ])
         .build(tauri::generate_context!())
         .expect("error while building Eco X Workspace");
