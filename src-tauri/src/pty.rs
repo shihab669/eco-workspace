@@ -279,6 +279,10 @@ impl PtyManager {
         });
 
         if let Some(command) = spec.command.as_deref().filter(|c| !c.trim().is_empty()) {
+            // SSH needs a moment for authentication before the remote shell reads input.
+            if spec.ssh.is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(1200));
+            }
             let _ = writer.write_all(format!("{}\r", command.trim()).as_bytes());
             let _ = writer.flush();
         }

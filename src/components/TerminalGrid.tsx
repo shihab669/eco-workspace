@@ -23,7 +23,9 @@ export function TerminalGrid({
             terminal={terminal}
             focused={visible && focusedTerminalId === terminal.id}
             visible={visible}
+            workspaceId={workspace.id}
             ssh={workspace.ssh}
+            sshCommand={workspace.sshCommand}
           />
         </div>
       ))}

@@ -22,7 +22,7 @@ export function AddWorkspaceDialog({
   const [host, setHost] = useState("");
   const [port, setPort] = useState("22");
   const [user, setUser] = useState("root");
-  const [password, setPassword] = useState("");
+  const [command, setCommand] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -32,7 +32,7 @@ export function AddWorkspaceDialog({
     setHost("");
     setPort("22");
     setUser("root");
-    setPassword("");
+    setCommand("");
     setError("");
   }, [open]);
 
@@ -58,8 +58,9 @@ export function AddWorkspaceDialog({
       return;
     }
     addSshWorkspace(
-      { host: host.trim(), port: numericPort, user: user.trim(), password },
+      { host: host.trim(), port: numericPort, user: user.trim() },
       name.trim() || undefined,
+      command.trim() || undefined,
     );
     onOpenChange(false);
   };
@@ -99,7 +100,8 @@ export function AddWorkspaceDialog({
         ) : (
           <>
             <DialogDescription>
-              Connects with a password. The agent runs on the server, inside this shell.
+              You will be asked for the password when the terminal opens. The agent runs on the
+              server, inside this shell.
             </DialogDescription>
             <div className="mt-4 grid grid-cols-[1fr_88px] gap-2">
               <Field label="Host or IP">
@@ -128,17 +130,20 @@ export function AddWorkspaceDialog({
                   className={input}
                 />
               </Field>
-              <Field label="Password">
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") connect();
-                  }}
-                  className={input}
-                />
-              </Field>
+              <div className="col-span-2">
+                <Field label="Start command (optional)">
+                  <input
+                    value={command}
+                    onChange={(event) => setCommand(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") connect();
+                    }}
+                    placeholder="opencode"
+                    spellCheck={false}
+                    className={input}
+                  />
+                </Field>
+              </div>
               <div className="col-span-2">
                 <Field label="Name (optional)">
                   <input

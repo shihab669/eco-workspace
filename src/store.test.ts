@@ -89,8 +89,8 @@ describe("normalizeSnapshot", () => {
       host: "10.0.0.5",
       port: 2222,
       user: "deploy",
-      password: "secret",
     });
+    expect(workspace?.sshCommand).toBeUndefined();
   });
 
   it("drops ssh details that have no host and falls back to a local workspace", () => {
@@ -98,5 +98,23 @@ describe("normalizeSnapshot", () => {
       workspaces: [{ id: "w", path: "/tmp", layout: 1, ssh: { host: "  " } }],
     });
     expect(normalized?.workspaces[0].kind).toBe("local");
+  });
+
+  it("keeps the ssh start command and never stores a password", () => {
+    const normalized = normalizeSnapshot({
+      workspaces: [
+        {
+          id: "w",
+          path: "root@host",
+          layout: 1,
+          ssh: { host: "host", user: "root", password: "leaked" },
+          sshCommand: "  opencode  ",
+        },
+      ],
+    });
+    const workspace = normalized?.workspaces[0];
+    expect(workspace?.sshCommand).toBe("opencode");
+    expect(workspace?.ssh).not.toHaveProperty("password");
+    expect(JSON.stringify(workspace)).not.toContain("leaked");
   });
 });

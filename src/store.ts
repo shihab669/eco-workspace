@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { closeTerminal as closePty, writeTerminal } from "./lib/backend";
+import { clearSshPassword } from "./lib/ssh-secrets";
 import { isLayoutCount, layoutForCount, type LayoutCount } from "./lib/layout";
 import { baseName } from "./lib/utils";
 
@@ -10,7 +11,6 @@ export interface SshTarget {
   host: string;
   port: number;
   user: string;
-  password: string;
 }
 
 export interface TerminalModel {
@@ -28,6 +28,7 @@ export interface Workspace {
   kind: WorkspaceKind;
   path: string;
   ssh?: SshTarget;
+  sshCommand?: string;
   layout: LayoutCount;
   terminals: TerminalModel[];
 }
@@ -46,7 +47,7 @@ interface StoreState {
   hydrate: (snapshot: unknown) => void;
   boot: (home: string) => void;
   addWorkspace: (path: string) => void;
-  addSshWorkspace: (target: SshTarget, name?: string) => string;
+  addSshWorkspace: (target: SshTarget, name?: string, command?: string) => string;
   removeWorkspace: (id: string) => void;
   activateWorkspace: (id: string) => void;
   openFolder: (path: string) => void;
@@ -91,7 +92,6 @@ function normalizeSsh(value: unknown): SshTarget | null {
     host,
     port,
     user: typeof raw.user === "string" && raw.user.trim() ? raw.user.trim() : "root",
-    password: typeof raw.password === "string" ? raw.password : "",
   };
 }
 
@@ -157,6 +157,10 @@ export function normalizeSnapshot(snapshot: unknown): WorkspaceSnapshot | null {
       kind,
       path,
       ssh: ssh ?? undefined,
+      sshCommand:
+        typeof value.sshCommand === "string" && value.sshCommand.trim()
+          ? value.sshCommand.trim()
+          : undefined,
       layout,
       terminals: terminals.slice(0, layout),
     });
@@ -221,7 +225,7 @@ export const useStore = create<StoreState>((set, get) => ({
     }));
   },
 
-  addSshWorkspace: (target, name) => {
+  addSshWorkspace: (target, name, command) => {
     const label = `${target.user}@${target.host}`;
     const workspace: Workspace = {
       id: newId(),
@@ -229,6 +233,7 @@ export const useStore = create<StoreState>((set, get) => ({
       kind: "ssh",
       path: label,
       ssh: target,
+      sshCommand: command?.trim() || undefined,
       layout: 1,
       terminals: [makeTerminal(label, 1)],
     };
@@ -244,6 +249,7 @@ export const useStore = create<StoreState>((set, get) => ({
     const state = get();
     const target = state.workspaces.find((workspace) => workspace.id === id);
     target?.terminals.forEach((terminal) => void closePty(terminal.id).catch(() => {}));
+    clearSshPassword(id);
     const workspaces = state.workspaces.filter((workspace) => workspace.id !== id);
     const active =
       state.activeWorkspaceId === id
