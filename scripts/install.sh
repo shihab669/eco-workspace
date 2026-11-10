@@ -12,7 +12,9 @@ fi
 
 install -Dm755 "$BIN" "$PREFIX/bin/ecox"
 
-cat > "$PREFIX/bin/eco" <<'EOF'
+rm -f "$PREFIX/bin/eco"
+
+cat > "$PREFIX/bin/eca" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 dir="${1:-$PWD}"
@@ -21,7 +23,7 @@ if [[ "$dir" != /* ]]; then
 fi
 exec "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ecox" "$dir"
 EOF
-chmod 755 "$PREFIX/bin/eco"
+chmod 755 "$PREFIX/bin/eca"
 
 for size in 32 128 256 512; do
   install -Dm644 "$ROOT/src-tauri/icons/${size}x${size}.png" \
