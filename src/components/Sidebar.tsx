@@ -423,7 +423,7 @@ function ScreenshotSection() {
     return <CloudUpload className={className} strokeWidth={1.8} />;
   };
 
-  const shown = shots.slice(0, 3);
+  const shown = shots.slice(0, 6);
 
   return (
     <section>
@@ -481,7 +481,7 @@ function ScreenshotSection() {
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") setPreview(shot);
               }}
-              className="relative aspect-video cursor-grab touch-none select-none overflow-hidden rounded-md border border-line bg-panel opacity-90 transition-opacity duration-150 hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-tomato/50 active:cursor-grabbing"
+              className="relative aspect-video cursor-grab touch-none select-none overflow-hidden rounded-md border border-line bg-panel opacity-90 transition-colors duration-150 hover:border-tomato/70 hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-tomato/50 active:cursor-grabbing"
             >
               <img
                 src={convertFileSrc(shot.path)}
@@ -502,14 +502,6 @@ function ScreenshotSection() {
           ))}
         </div>
       )}
-      <p className="px-2 pt-1.5 text-[10px] leading-relaxed text-muted/60">
-        {canUpload
-          ? "Drag into a terminal. Remote panes get the public link."
-          : "Add an SSH workspace to publish public links."}
-      </p>
-      {notice ? (
-        <p className="px-2 pt-1 text-[10px] leading-relaxed text-tomato/80">{notice}</p>
-      ) : null}
       {ghost ? (
         <div
           className="pointer-events-none fixed z-[60] w-24 overflow-hidden rounded-md border border-tomato shadow-2xl"
@@ -634,6 +626,9 @@ function ScreenshotSection() {
               </Button>
             </div>
           </div>
+          {notice ? (
+            <p className="px-1 pb-2 text-[10px] leading-relaxed text-muted">{notice}</p>
+          ) : null}
           <div className="grid max-h-[62vh] grid-cols-3 gap-2 overflow-y-auto pr-1">
             {shots.map((shot) => {
               const remote = remoteShot(shot.path);
