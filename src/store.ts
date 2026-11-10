@@ -41,11 +41,14 @@ interface StoreState {
   activeWorkspaceId: string | null;
   focusedTerminalId: string | null;
   hydrated: boolean;
+  startedIds: string[];
   hydrate: (snapshot: unknown) => void;
   boot: (home: string) => void;
   addWorkspace: (path: string) => void;
   addSshWorkspace: (target: SshTarget, name?: string) => string;
   removeWorkspace: (id: string) => void;
+  startWorkspace: (id: string) => void;
+  stopWorkspace: (id: string) => void;
   activateWorkspace: (id: string) => void;
   openFolder: (path: string) => void;
   setLayout: (count: LayoutCount, cwd?: string) => void;
@@ -168,6 +171,7 @@ export const useStore = create<StoreState>((set, get) => ({
   activeWorkspaceId: null,
   focusedTerminalId: null,
   hydrated: false,
+  startedIds: [],
 
   hydrate: (snapshot) => {
     const normalized = normalizeSnapshot(snapshot);
@@ -180,6 +184,7 @@ export const useStore = create<StoreState>((set, get) => ({
       activeWorkspaceId: normalized.activeWorkspaceId,
       focusedTerminalId: active?.terminals[0]?.id ?? null,
       hydrated: true,
+      startedIds: [],
     });
   },
 
@@ -197,6 +202,7 @@ export const useStore = create<StoreState>((set, get) => ({
       activeWorkspaceId: workspace.id,
       focusedTerminalId: workspace.terminals[0].id,
       hydrated: true,
+      startedIds: [],
     });
   },
 
@@ -213,6 +219,7 @@ export const useStore = create<StoreState>((set, get) => ({
       workspaces: [...state.workspaces, workspace],
       activeWorkspaceId: workspace.id,
       focusedTerminalId: workspace.terminals[0].id,
+      startedIds: [...state.startedIds.filter((id) => id !== workspace.id), workspace.id],
     }));
   },
 
@@ -231,6 +238,7 @@ export const useStore = create<StoreState>((set, get) => ({
       workspaces: [...state.workspaces, workspace],
       activeWorkspaceId: workspace.id,
       focusedTerminalId: workspace.terminals[0].id,
+      startedIds: [...state.startedIds, workspace.id],
     }));
     return workspace.id;
   },
@@ -249,26 +257,48 @@ export const useStore = create<StoreState>((set, get) => ({
       workspaces,
       activeWorkspaceId: active,
       focusedTerminalId: activeWorkspace?.terminals[0]?.id ?? null,
+      startedIds: state.startedIds.filter((started) => started !== id),
     });
+  },
+
+  startWorkspace: (id) => {
+    const workspace = get().workspaces.find((item) => item.id === id);
+    if (!workspace) return;
+    set((state) => ({
+      startedIds: state.startedIds.includes(id) ? state.startedIds : [...state.startedIds, id],
+    }));
+  },
+
+  stopWorkspace: (id) => {
+    const state = get();
+    const workspace = state.workspaces.find((item) => item.id === id);
+    workspace?.terminals.forEach((terminal) => void closePty(terminal.id).catch(() => {}));
+    set((current) => ({
+      startedIds: current.startedIds.filter((started) => started !== id),
+    }));
   },
 
   activateWorkspace: (id) => {
     const workspace = get().workspaces.find((item) => item.id === id);
     if (!workspace) return;
-    set({
+    set((state) => ({
       activeWorkspaceId: workspace.id,
       focusedTerminalId: workspace.terminals[0]?.id ?? null,
-    });
+      startedIds: state.startedIds.includes(id) ? state.startedIds : [...state.startedIds, id],
+    }));
   },
 
   openFolder: (path) => {
     const state = get();
     const existing = state.workspaces.find((workspace) => workspace.path === path);
     if (existing) {
-      set({
+      set((current) => ({
         activeWorkspaceId: existing.id,
         focusedTerminalId: existing.terminals[0]?.id ?? null,
-      });
+        startedIds: current.startedIds.includes(existing.id)
+          ? current.startedIds
+          : [...current.startedIds, existing.id],
+      }));
       return;
     }
     get().addWorkspace(path);

@@ -1,5 +1,6 @@
-import { FolderPlus } from "lucide-react";
+import { FolderPlus, Play } from "lucide-react";
 import { useState } from "react";
+import { useStore } from "../store";
 import { AddWorkspaceDialog } from "./AddWorkspaceDialog";
 import { Button } from "./ui/button";
 
@@ -20,6 +21,30 @@ export function EmptyState() {
         Add workspace
       </Button>
       <AddWorkspaceDialog open={addOpen} onOpenChange={setAddOpen} />
+    </div>
+  );
+}
+
+export function StartState() {
+  const workspace = useStore((state) =>
+    state.workspaces.find((item) => item.id === state.activeWorkspaceId),
+  );
+  const startWorkspace = useStore((state) => state.startWorkspace);
+  if (!workspace) return null;
+
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-ink">
+      <div className="grid size-10 place-items-center rounded-lg border border-line bg-panel">
+        <Play className="size-4 text-muted" strokeWidth={1.8} />
+      </div>
+      <div className="text-center">
+        <p className="text-sm font-medium text-fg">Workspace stopped</p>
+        <p className="pt-1 text-xs text-muted">Start it to open the terminals again.</p>
+      </div>
+      <Button variant="primary" size="sm" onClick={() => startWorkspace(workspace.id)}>
+        <Play className="size-3.5" strokeWidth={1.8} />
+        Start workspace
+      </Button>
     </div>
   );
 }

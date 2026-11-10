@@ -10,9 +10,11 @@ import {
   Loader2,
   MoreHorizontal,
   PanelLeft,
+  Play,
   Plus,
   RotateCw,
   Server,
+  Square,
   SquareTerminal,
   Trash2,
   FilePlus2,
@@ -53,11 +55,15 @@ export function Sidebar({
 }) {
   const workspaces = useStore((state) => state.workspaces);
   const activeWorkspaceId = useStore((state) => state.activeWorkspaceId);
+  const startedIds = useStore((state) => state.startedIds);
   const activateWorkspace = useStore((state) => state.activateWorkspace);
+  const startWorkspace = useStore((state) => state.startWorkspace);
+  const stopWorkspace = useStore((state) => state.stopWorkspace);
   const removeWorkspace = useStore((state) => state.removeWorkspace);
   const runAgent = useStore((state) => state.runAgent);
   const runShell = useStore((state) => state.runShell);
   const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId);
+  const activeStarted = Boolean(activeWorkspaceId && startedIds.includes(activeWorkspaceId));
   const [addOpen, setAddOpen] = useState(false);
   const [activity, setActivity] = useState<ActivityMap>({});
 
@@ -155,9 +161,12 @@ export function Sidebar({
                     <span className="flex items-center gap-1.5">
                       <span className="min-w-0 truncate text-xs text-fg/90">{workspace.name}</span>
                       {isBusy(workspace) ? (
-                        <span className="flex shrink-0 items-center gap-1 text-[9px] leading-none text-tomato">
-                          <span className="size-1.5 rounded-full bg-tomato" />
-                          running
+                        <span
+                          className="flex h-3.5 w-1.5 shrink-0 items-center justify-center rounded-full bg-tomato/15"
+                          title="running"
+                          aria-label="running"
+                        >
+                          <span className="ecox-run-dot size-1.5 rounded-full bg-tomato" />
                         </span>
                       ) : null}
                     </span>
@@ -178,6 +187,17 @@ export function Sidebar({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
+                    {startedIds.includes(workspace.id) ? (
+                      <DropdownMenuItem onSelect={() => stopWorkspace(workspace.id)}>
+                        <Square className="size-3.5" strokeWidth={1.8} />
+                        Stop workspace
+                      </DropdownMenuItem>
+                    ) : (
+                      <DropdownMenuItem onSelect={() => startWorkspace(workspace.id)}>
+                        <Play className="size-3.5" strokeWidth={1.8} />
+                        Start workspace
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem onSelect={() => removeWorkspace(workspace.id)}>
                       <Trash2 className="size-3.5" strokeWidth={1.8} />
                       Remove workspace
@@ -199,7 +219,7 @@ export function Sidebar({
           <div className="flex flex-col gap-0.5">
             <button
               type="button"
-              disabled={!activeWorkspaceId}
+              disabled={!activeStarted}
               onClick={() => void runShell()}
               className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-fg/90 transition-colors duration-150 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
             >
@@ -214,7 +234,7 @@ export function Sidebar({
                 <button
                   key={agent.id}
                   type="button"
-                  disabled={!ready || !activeWorkspaceId}
+                  disabled={!ready || !activeStarted}
                   onClick={() => {
                     void runAgent(agent.binary, agent.name);
                   }}

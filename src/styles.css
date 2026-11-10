@@ -69,3 +69,19 @@
 .xterm .xterm-screen {
   overflow: hidden;
 }
+
+@keyframes ecox-run-dot {
+  0%,
+  100% {
+    transform: translateY(-3px);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(3px);
+    opacity: 1;
+  }
+}
+
+.ecox-run-dot {
+  animation: ecox-run-dot 1.1s ease-in-out infinite;
+}

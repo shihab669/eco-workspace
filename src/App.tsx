@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
-import { EmptyState } from "./components/EmptyState";
+import { EmptyState, StartState } from "./components/EmptyState";
 import { Sidebar } from "./components/Sidebar";
 import { TerminalGrid } from "./components/TerminalGrid";
 import { TopBar } from "./components/TopBar";
@@ -21,6 +21,7 @@ export function App() {
   const hydrated = useStore((state) => state.hydrated);
   const workspaces = useStore((state) => state.workspaces);
   const activeWorkspaceId = useStore((state) => state.activeWorkspaceId);
+  const startedIds = useStore((state) => state.startedIds);
   const hasWorkspace = workspaces.length > 0;
   const [agents, setAgents] = useState<Agent[]>([]);
   const [collapsed, setCollapsed] = useState(
@@ -153,17 +154,16 @@ export function App() {
             <TopBar collapsed={collapsed} onToggleSidebar={toggleSidebar} />
             <main className="relative min-h-0 flex-1">
               {hasWorkspace ? (
-                workspaces.map((workspace) => (
-                  <div
-                    key={workspace.id}
-                    className={workspace.id === activeWorkspaceId ? "h-full" : "hidden"}
-                  >
-                    <TerminalGrid
-                      workspaceId={workspace.id}
-                      visible={workspace.id === activeWorkspaceId}
-                    />
-                  </div>
-                ))
+                <>
+                  {startedIds.map((id) => (
+                    <div key={id} className={id === activeWorkspaceId ? "h-full" : "hidden"}>
+                      <TerminalGrid workspaceId={id} visible={id === activeWorkspaceId} />
+                    </div>
+                  ))}
+                  {activeWorkspaceId && !startedIds.includes(activeWorkspaceId) ? (
+                    <StartState />
+                  ) : null}
+                </>
               ) : (
                 <EmptyState />
               )}
