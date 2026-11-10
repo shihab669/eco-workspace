@@ -32,7 +32,7 @@ mkdir -p "$PREFIX/share/applications"
 cat > "$PREFIX/share/applications/ecox.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Eco X Workspace
+Name=Echo X Workspace
 Comment=Terminal workspace for coding agents
 Exec="${PREFIX}/bin/ecox"
 Icon=ecox
@@ -50,4 +50,4 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -f -t "$PREFIX/share/icons/hicolor" >/dev/null 2>&1 || true
 fi
 
-echo "Installed Eco X Workspace to $PREFIX/bin/ecox"
+echo "Installed Echo X Workspace to $PREFIX/bin/ecox"

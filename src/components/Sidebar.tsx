@@ -1,5 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import appIcon from "../assets/ecox.png";
 import {
   Bot,
   Check,
@@ -93,11 +94,13 @@ export function Sidebar({
       }`}
     >
       <div className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-3">
-        <div className="grid size-6 shrink-0 place-items-center rounded-md bg-fg text-[11px] font-bold tracking-tight text-ink">
-          X
-        </div>
+        <img
+          src={appIcon}
+          alt="Echo X Workspace"
+          className="size-6 shrink-0 rounded-md object-contain"
+        />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold leading-tight">Eco X</p>
+          <p className="truncate text-[13px] font-semibold leading-tight">Echo X</p>
           <p className="truncate text-[10px] leading-tight text-muted">Workspace</p>
         </div>
         <Tooltip>

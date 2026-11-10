@@ -1,4 +1,4 @@
-# Eco X Workspace
+# Echo X Workspace
 
 A lightweight desktop workspace that runs several real terminals on one screen and launches CLI coding agents inside them.
 

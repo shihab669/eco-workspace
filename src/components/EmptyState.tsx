@@ -1,5 +1,6 @@
 import { FolderPlus, Play } from "lucide-react";
 import { useState } from "react";
+import appIcon from "../assets/ecox.png";
 import { useStore } from "../store";
 import { AddWorkspaceDialog } from "./AddWorkspaceDialog";
 import { Button } from "./ui/button";
@@ -9,9 +10,7 @@ export function EmptyState() {
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-5">
-      <div className="grid size-12 place-items-center rounded-xl border border-line bg-panel text-lg font-bold text-fg">
-        X
-      </div>
+      <img src={appIcon} alt="Echo X Workspace" className="size-12 rounded-xl object-contain" />
       <div className="text-center">
         <p className="text-sm font-medium text-fg">No workspace open</p>
         <p className="pt-1 text-xs text-muted">Choose a folder or connect to a server.</p>

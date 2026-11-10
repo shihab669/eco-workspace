@@ -34,7 +34,7 @@ export function TopBar({
     return (
       <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-3">
         <LayoutGrid className="size-4 text-muted" strokeWidth={1.8} />
-        <span className="text-xs text-muted">Eco X Workspace</span>
+        <span className="text-xs text-muted">Echo X Workspace</span>
       </header>
     );
   }
