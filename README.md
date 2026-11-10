@@ -22,6 +22,16 @@ pnpm tauri build
 
 The app installs to `~/.local/bin/ecox` with a desktop entry. No root required.
 
+## Install on another machine
+
+```bash
+curl -fsSL https://echoxcode.com/echox/install.sh | bash
+```
+
+Downloads the release tarball over HTTPS, verifies its SHA-256, then installs the app, the `echox` command, the icons and the desktop entry under `~/.local`. No root, no build tools.
+
+Release files live in `/opt/echox-releases` on the VPS and are served at `https://echoxcode.com/echox/` with HTTP redirected to HTTPS. A new version means: bump the version, build, repack the tarball, update the checksum, upload, and bump `VERSION` in the hosted `install.sh`.
+
 ## Open a project from a shell
 
 ```bash
