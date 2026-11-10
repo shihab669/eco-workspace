@@ -73,11 +73,11 @@
 @keyframes ecox-run-dot {
   0%,
   100% {
-    transform: translateY(-3px);
+    transform: translateX(-3px);
     opacity: 0.45;
   }
   50% {
-    transform: translateY(3px);
+    transform: translateX(3px);
     opacity: 1;
   }
 }

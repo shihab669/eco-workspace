@@ -162,7 +162,7 @@ export function Sidebar({
                       <span className="min-w-0 truncate text-xs text-fg/90">{workspace.name}</span>
                       {isBusy(workspace) ? (
                         <span
-                          className="flex h-3.5 w-1.5 shrink-0 items-center justify-center rounded-full bg-tomato/15"
+                          className="flex h-1.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-tomato/15"
                           title="running"
                           aria-label="running"
                         >
