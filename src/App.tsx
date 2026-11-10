@@ -124,6 +124,18 @@ export function App() {
         return;
       }
 
+      if (key === "tab" && event.ctrlKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        const ids = state.startedIds;
+        if (ids.length < 2) return;
+        const index = ids.indexOf(state.activeWorkspaceId ?? "");
+        const step = event.shiftKey ? -1 : 1;
+        const next = ids[(index + step + ids.length) % ids.length];
+        state.activateWorkspace(next);
+        return;
+      }
+
       const digit = /^Digit([1-6])$/.exec(event.code);
       if (digit) {
         event.preventDefault();

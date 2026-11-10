@@ -37,7 +37,8 @@ install -Dm644 "$ROOT/src-tauri/icons/icon.svg" \
 
 # Desktop entry, so the app appears in the app list without extra steps.
 mkdir -p "$PREFIX/share/applications"
-cat > "$PREFIX/share/applications/ecox.desktop" <<EOF
+rm -f "$PREFIX/share/applications/ecox.desktop"
+cat > "$PREFIX/share/applications/com.ecox.workspace.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Echo X Workspace
@@ -48,12 +49,12 @@ Icon=ecox
 Terminal=false
 Categories=Development;
 StartupNotify=true
-StartupWMClass=ecox
+StartupWMClass=com.ecox.workspace
 EOF
-chmod 644 "$PREFIX/share/applications/ecox.desktop"
+chmod 644 "$PREFIX/share/applications/com.ecox.workspace.desktop"
 
 if command -v desktop-file-validate >/dev/null 2>&1; then
-  desktop-file-validate "$PREFIX/share/applications/ecox.desktop"
+  desktop-file-validate "$PREFIX/share/applications/com.ecox.workspace.desktop"
 fi
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$PREFIX/share/applications" >/dev/null 2>&1 || true
@@ -76,5 +77,5 @@ fi
 echo "Installed Echo X Workspace"
 echo "  app     $PREFIX/bin/ecox"
 echo "  command $PREFIX/bin/echox"
-echo "  menu    $PREFIX/share/applications/ecox.desktop"
+echo "  menu    $PREFIX/share/applications/com.ecox.workspace.desktop"
 echo "  icons   $PREFIX/share/icons/hicolor"

@@ -47,6 +47,7 @@ interface StoreState {
   addWorkspace: (path: string) => void;
   addSshWorkspace: (target: SshTarget, name?: string) => string;
   removeWorkspace: (id: string) => void;
+  renameWorkspace: (id: string, name: string) => void;
   startWorkspace: (id: string) => void;
   stopWorkspace: (id: string) => void;
   activateWorkspace: (id: string) => void;
@@ -266,6 +267,16 @@ export const useStore = create<StoreState>((set, get) => ({
     if (!workspace) return;
     set((state) => ({
       startedIds: state.startedIds.includes(id) ? state.startedIds : [...state.startedIds, id],
+    }));
+  },
+
+  renameWorkspace: (id, name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    set((state) => ({
+      workspaces: state.workspaces.map((workspace) =>
+        workspace.id === id ? { ...workspace, name: trimmed } : workspace,
+      ),
     }));
   },
 

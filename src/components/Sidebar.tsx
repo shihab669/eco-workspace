@@ -11,6 +11,7 @@ import {
   Loader2,
   MoreHorizontal,
   PanelLeft,
+  Pencil,
   Play,
   Plus,
   RotateCw,
@@ -35,6 +36,7 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogTitle,
 } from "./ui/dialog";
 import {
@@ -61,11 +63,14 @@ export function Sidebar({
   const startWorkspace = useStore((state) => state.startWorkspace);
   const stopWorkspace = useStore((state) => state.stopWorkspace);
   const removeWorkspace = useStore((state) => state.removeWorkspace);
+  const renameWorkspace = useStore((state) => state.renameWorkspace);
   const runAgent = useStore((state) => state.runAgent);
   const runShell = useStore((state) => state.runShell);
   const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId);
   const activeStarted = Boolean(activeWorkspaceId && startedIds.includes(activeWorkspaceId));
   const [addOpen, setAddOpen] = useState(false);
+  const [renaming, setRenaming] = useState<Workspace | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const [activity, setActivity] = useState<ActivityMap>({});
 
   useEffect(() => {
@@ -190,6 +195,15 @@ export function Sidebar({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        setRenaming(workspace);
+                        setRenameValue(workspace.name);
+                      }}
+                    >
+                      <Pencil className="size-3.5" strokeWidth={1.8} />
+                      Rename workspace
+                    </DropdownMenuItem>
                     {startedIds.includes(workspace.id) ? (
                       <DropdownMenuItem onSelect={() => stopWorkspace(workspace.id)}>
                         <Square className="size-3.5" strokeWidth={1.8} />
@@ -269,11 +283,56 @@ export function Sidebar({
         <p className="text-[10px] leading-relaxed text-muted/60">
           Ctrl T new terminal
           <br />
+          Ctrl Tab switch workspace
+          <br />
           Ctrl 1 to 6 layout
         </p>
       </div>
 
       <AddWorkspaceDialog open={addOpen} onOpenChange={setAddOpen} />
+
+      <Dialog
+        open={renaming !== null}
+        onOpenChange={(open) => {
+          if (!open) setRenaming(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>Rename workspace</DialogTitle>
+          <DialogDescription>This name appears in the sidebar.</DialogDescription>
+          <input
+            autoFocus
+            value={renameValue}
+            onChange={(event) => setRenameValue(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && renaming) {
+                renameWorkspace(renaming.id, renameValue);
+                setRenaming(null);
+              }
+            }}
+            className="mt-4 h-8 w-full rounded-md border border-line bg-ink px-2.5 text-xs text-fg outline-none focus:border-tomato/60"
+          />
+          <div className="mt-5 flex items-center justify-end gap-2">
+            <DialogClose asChild>
+              <Button variant="ghost" size="sm">
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={!renameValue.trim()}
+              onClick={() => {
+                if (!renaming) return;
+                renameWorkspace(renaming.id, renameValue);
+                setRenaming(null);
+              }}
+            >
+              Save
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </aside>
   );
 }
