@@ -16,7 +16,12 @@ export interface TerminalSpec {
   cwd: string;
   shell?: string;
   command?: string;
-  ssh?: SshConn;
+  ssh?: SshCommand;
+}
+
+export interface SshCommand {
+  command: string;
+  password: string;
 }
 
 export interface SshConn {

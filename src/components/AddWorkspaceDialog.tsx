@@ -19,20 +19,16 @@ export function AddWorkspaceDialog({
   const addSshWorkspace = useStore((state) => state.addSshWorkspace);
   const [mode, setMode] = useState<"choose" | "ssh">("choose");
   const [name, setName] = useState("");
-  const [host, setHost] = useState("");
-  const [port, setPort] = useState("22");
-  const [user, setUser] = useState("root");
   const [command, setCommand] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (open) return;
     setMode("choose");
     setName("");
-    setHost("");
-    setPort("22");
-    setUser("root");
     setCommand("");
+    setPassword("");
     setError("");
   }, [open]);
 
@@ -44,23 +40,13 @@ export function AddWorkspaceDialog({
   };
 
   const connect = () => {
-    if (!host.trim()) {
-      setError("Host is required.");
-      return;
-    }
-    if (!user.trim()) {
-      setError("User is required.");
-      return;
-    }
-    const numericPort = Number(port);
-    if (!Number.isInteger(numericPort) || numericPort < 1 || numericPort > 65535) {
-      setError("Port must be between 1 and 65535.");
+    if (!command.trim()) {
+      setError("Command is required.");
       return;
     }
     addSshWorkspace(
-      { host: host.trim(), port: numericPort, user: user.trim() },
+      { command: command.trim(), password },
       name.trim() || undefined,
-      command.trim() || undefined,
     );
     onOpenChange(false);
   };
@@ -100,60 +86,44 @@ export function AddWorkspaceDialog({
         ) : (
           <>
             <DialogDescription>
-              You will be asked for the password when the terminal opens. The agent runs on the
-              server, inside this shell.
+              The command runs in the terminal. Its password prompt is answered automatically.
             </DialogDescription>
-            <div className="mt-4 grid grid-cols-[1fr_88px] gap-2">
-              <Field label="Host or IP">
+            <div className="mt-4 flex flex-col gap-2">
+              <Field label="Command">
                 <input
                   autoFocus
-                  value={host}
-                  onChange={(event) => setHost(event.target.value)}
-                  placeholder="187.127.177.102"
+                  value={command}
+                  onChange={(event) => setCommand(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") connect();
+                  }}
+                  placeholder="ssh root@187.127.177.102"
                   spellCheck={false}
                   className={input}
                 />
               </Field>
-              <Field label="Port">
+              <Field label="Password">
                 <input
-                  value={port}
-                  onChange={(event) => setPort(event.target.value)}
-                  inputMode="numeric"
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") connect();
+                  }}
                   className={input}
                 />
               </Field>
-              <Field label="User">
+              <Field label="Name (optional)">
                 <input
-                  value={user}
-                  onChange={(event) => setUser(event.target.value)}
-                  spellCheck={false}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") connect();
+                  }}
+                  placeholder="Server"
                   className={input}
                 />
               </Field>
-              <div className="col-span-2">
-                <Field label="Start command (optional)">
-                  <input
-                    value={command}
-                    onChange={(event) => setCommand(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") connect();
-                    }}
-                    placeholder="opencode"
-                    spellCheck={false}
-                    className={input}
-                  />
-                </Field>
-              </div>
-              <div className="col-span-2">
-                <Field label="Name (optional)">
-                  <input
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder={host || "Server"}
-                    className={input}
-                  />
-                </Field>
-              </div>
             </div>
             {error ? <p className="pt-2 text-[11px] text-tomato">{error}</p> : null}
             <div className="mt-5 flex items-center justify-between gap-2">

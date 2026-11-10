@@ -18,7 +18,6 @@ import {
 import { cn, shellQuote } from "../lib/utils";
 import { uploadClipboardImage, uploadShot } from "../lib/shots";
 import { useStore, type SshTarget, type TerminalModel } from "../store";
-import { getSshPassword, setSshPassword, SSH_SECRET_EVENT } from "../lib/ssh-secrets";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
@@ -52,16 +51,12 @@ export function TerminalPane({
   terminal,
   focused,
   visible,
-  workspaceId,
   ssh,
-  sshCommand,
 }: {
   terminal: TerminalModel;
   focused: boolean;
   visible: boolean;
-  workspaceId: string;
   ssh?: SshTarget;
-  sshCommand?: string;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
@@ -70,28 +65,12 @@ export function TerminalPane({
   const [status, setStatus] = useState<Status>("starting");
   const [error, setError] = useState("");
   const [generation, setGeneration] = useState(0);
-  const [password, setPassword] = useState(() => getSshPassword(workspaceId));
-  const [draft, setDraft] = useState("");
-  const [authError, setAuthError] = useState("");
   const focusTerminal = useStore((state) => state.focusTerminal);
   const closePane = useStore((state) => state.closeTerminal);
 
   useEffect(() => {
     if (focused) termRef.current?.focus();
   }, [focused]);
-
-  useEffect(() => {
-    const onSecret = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      if (detail !== workspaceId) return;
-      const next = getSshPassword(workspaceId);
-      if (!next) return;
-      setPassword(next);
-      setGeneration((value) => value + 1);
-    };
-    window.addEventListener(SSH_SECRET_EVENT, onSecret);
-    return () => window.removeEventListener(SSH_SECRET_EVENT, onSecret);
-  }, [workspaceId]);
 
   useEffect(() => {
     if (!visible) return;
@@ -110,7 +89,6 @@ export function TerminalPane({
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    if (ssh && !password) return;
 
     const term = new XTerm({
       fontFamily:
@@ -236,12 +214,8 @@ export function TerminalPane({
       }
       const spec = {
         cwd: terminal.cwd,
-        command: ssh
-          ? sshCommand || undefined
-          : terminal.kind === "agent"
-            ? (terminal.agent ?? undefined)
-            : undefined,
-        ssh: ssh ? { ...ssh, password } : undefined,
+        command: !ssh && terminal.kind === "agent" ? (terminal.agent ?? undefined) : undefined,
+        ssh: ssh ?? undefined,
       };
       try {
         const attached = await attachTerminal(terminal.id, openChannel());
@@ -321,23 +295,12 @@ export function TerminalPane({
       void detachTerminal(terminal.id).catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [terminal.id, terminal.nonce, generation, password]);
+  }, [terminal.id, terminal.nonce, generation]);
 
   const restart = async () => {
     await closeTerminal(terminal.id).catch(() => {});
     setStatus("starting");
     setGeneration((value) => value + 1);
-  };
-
-  const connect = () => {
-    if (!draft) {
-      setAuthError("Password is required.");
-      return;
-    }
-    setAuthError("");
-    setDraft("");
-    // The secret listener marks the pane ready and starts the PTY.
-    setSshPassword(workspaceId, draft);
   };
 
   return (
@@ -421,32 +384,6 @@ export function TerminalPane({
       </header>
       <div className="relative min-h-0 flex-1 p-2">
         <div ref={hostRef} className="h-full w-full" />
-        {ssh && !password ? (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-panel-soft/95 px-6">
-            <p className="text-xs text-muted">
-              Password for {ssh.user}@{ssh.host}
-            </p>
-            <input
-              type="password"
-              autoFocus={visible}
-              value={draft}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setAuthError("");
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") connect();
-              }}
-              placeholder="Password"
-              className="h-8 w-56 rounded-md border border-line bg-ink px-2.5 text-xs text-fg outline-none placeholder:text-muted/50 focus:border-tomato/60"
-            />
-            {authError ? <p className="text-[11px] text-tomato">{authError}</p> : null}
-            <Button variant="primary" size="sm" onClick={connect}>
-              Connect
-            </Button>
-            <p className="text-[10px] text-muted/60">Kept in memory for this session.</p>
-          </div>
-        ) : null}
         {status === "exited" || status === "error" ? (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-panel-soft/90">
             <p className="text-xs text-muted">

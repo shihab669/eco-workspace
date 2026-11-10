@@ -1,7 +1,7 @@
 import { readImage } from "@tauri-apps/plugin-clipboard-manager";
 import { deleteRemoteScreenshot, deleteScreenshot, uploadScreenshotBase64, uploadScreenshotFile, type ShotsTarget } from "./backend";
 import { useStore, type SshTarget } from "../store";
-import { getSshPassword } from "./ssh-secrets";
+import { parseSshCommand } from "./ssh-command";
 
 const STORE_KEY = "ecox.shots.v1";
 
@@ -48,9 +48,9 @@ function sshWorkspace() {
 export function shotsTarget(): ShotsTarget | null {
   const workspace = sshWorkspace();
   if (!workspace?.ssh) return null;
-  const password = getSshPassword(workspace.id);
-  if (!password) return null;
-  return { conn: { ...workspace.ssh, password } };
+  const parsed = parseSshCommand(workspace.ssh.command);
+  if (!parsed) return null;
+  return { conn: { ...parsed, password: workspace.ssh.password } };
 }
 
 export function shotName(extension = "png") {

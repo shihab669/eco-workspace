@@ -91,7 +91,7 @@ export function TopBar({
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] font-medium leading-tight text-fg">{workspace.name}</p>
         <p className="truncate text-[10px] leading-tight text-muted">
-          {workspace.kind === "ssh" ? `${workspace.ssh?.user}@${workspace.ssh?.host}` : workspace.path}
+          {workspace.kind === "ssh" ? workspace.ssh?.command : workspace.path}
         </p>
       </div>
 
@@ -135,11 +135,11 @@ export function TopBar({
           <DialogTitle>New terminal</DialogTitle>
           <DialogDescription>
             {workspace.kind === "ssh"
-              ? `Open another SSH shell on ${workspace.ssh?.host}.`
+              ? "Open another terminal with the same SSH command."
               : `Open in ${workspace.name} or choose another folder.`}
           </DialogDescription>
           <p className="truncate pt-1 text-[11px] text-muted/70">
-            {workspace.kind === "ssh" ? `${workspace.ssh?.user}@${workspace.ssh?.host}` : workspace.path}
+            {workspace.kind === "ssh" ? workspace.ssh?.command : workspace.path}
           </p>
           <div className="mt-5 flex items-center justify-end gap-2">
             <DialogClose asChild>

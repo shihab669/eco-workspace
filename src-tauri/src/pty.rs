@@ -57,6 +57,14 @@ fn decode_utf8(bytes: &[u8]) -> (String, Vec<u8>) {
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SshSpec {
+    pub command: String,
+    #[serde(default)]
+    pub password: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionSpec {
     pub cwd: String,
     #[serde(default)]
@@ -64,7 +72,7 @@ pub struct SessionSpec {
     #[serde(default)]
     pub command: Option<String>,
     #[serde(default)]
-    pub ssh: Option<crate::remote::SshConn>,
+    pub ssh: Option<SshSpec>,
 }
 
 #[derive(Serialize)]
@@ -193,19 +201,12 @@ impl PtyManager {
 
         let mut cmd = if let Some(ssh) = spec.ssh.clone() {
             // sshpass reads the password from SSHPASS so it never shows in ps.
+            // The whole user command runs through sh so quotes, pipes and flags work.
             let mut ssh_cmd = CommandBuilder::new("sshpass");
             ssh_cmd.arg("-e");
-            ssh_cmd.arg("ssh");
-            ssh_cmd.arg("-tt");
-            ssh_cmd.arg("-p");
-            ssh_cmd.arg(ssh.port.max(1).to_string());
-            ssh_cmd.arg("-o");
-            ssh_cmd.arg("StrictHostKeyChecking=accept-new");
-            ssh_cmd.arg("-o");
-            ssh_cmd.arg("ServerAliveInterval=30");
-            ssh_cmd.arg("-o");
-            ssh_cmd.arg("PreferredAuthentications=password,keyboard-interactive,publickey");
-            ssh_cmd.arg(format!("{}@{}", ssh.user, ssh.host));
+            ssh_cmd.arg("sh");
+            ssh_cmd.arg("-c");
+            ssh_cmd.arg(ssh.command);
             ssh_cmd.env("SSHPASS", ssh.password);
             ssh_cmd.cwd(home_dir());
             ssh_cmd
@@ -279,10 +280,6 @@ impl PtyManager {
         });
 
         if let Some(command) = spec.command.as_deref().filter(|c| !c.trim().is_empty()) {
-            // SSH needs a moment for authentication before the remote shell reads input.
-            if spec.ssh.is_some() {
-                std::thread::sleep(std::time::Duration::from_millis(1200));
-            }
             let _ = writer.write_all(format!("{}\r", command.trim()).as_bytes());
             let _ = writer.flush();
         }

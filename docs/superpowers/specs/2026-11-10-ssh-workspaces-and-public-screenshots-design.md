@@ -25,13 +25,13 @@ Eco X Workspace already ran local terminals. This change adds server workspaces,
 
 ### Data
 
-`Workspace` gains `kind: "local" | "ssh"`, an optional `ssh { host, port, user }` target and an optional `sshCommand`. The password is never saved: the pane asks for it when it opens and keeps it in memory for the session. Snapshots without these fields load as local workspaces, so existing data keeps working.
+`Workspace` gains `kind: "local" | "ssh"` and an optional `ssh { command, password }`. A workspace is a command, not a parsed host: the command is whatever the user typed, usually `ssh root@host`, and it runs verbatim. Snapshots without these fields load as local workspaces, so existing data keeps working. The snapshot is written with mode 0600 because it holds the password.
 
 ### Terminal spawn
 
-`SessionSpec` gains an optional `ssh` target. When present, Rust spawns `sshpass -e ssh -tt -p <port> <user>@<host>` and passes the password through `SSHPASS`, so it never appears in the process list. The password comes from the pane prompt and lives in memory only; a restart asks again. Local panes keep the current login shell.
+`SessionSpec` gains an optional `ssh { command, password }`. When present, Rust spawns `sshpass -e sh -c "<command>"` and passes the password through `SSHPASS`, so sshpass answers the password prompt and the password never appears in the process list. Port 22 is the default because the command itself carries any `-p`. Local panes keep the current login shell.
 
-When the workspace has a start command, it is typed after the SSH authentication delay, so it lands in the remote shell. The agent launcher does not respawn the PTY. It writes `<binary>\r` to the existing session, so the command runs on the server, inside that shell.
+The agent launcher does not respawn the PTY. It writes `<binary>\r` to the existing session, so the command runs on the server, inside that shell.
 
 ### Workspace switching
 
@@ -45,7 +45,7 @@ The server is a dedicated static directory, `/www/wwwroot/ecox-shots`, published
 
 No other site config, container or document root is touched. URL shape: `https://assignment.shihabuddin.me/ecox-shots/<name>.png`.
 
-Rust exposes `remote_upload_file`, `remote_upload_base64`, `remote_delete_file`, all through SSH with the credentials of the SSH workspace. Names and directories are validated before use, so a screenshot name cannot escape the directory.
+Rust exposes `remote_upload_file`, `remote_upload_base64`, `remote_delete_file`, all through SSH with host, user and port read from the workspace command (`ssh [-p N] user@host`) and the workspace password. Names and directories are validated before use, so a screenshot name cannot escape the directory.
 
 The UI keeps a local map of path to name and URL in `localStorage`. Refresh uploads the latest three new files. Delete removes the remote file, then the local file, so it is not uploaded again.
 
@@ -55,6 +55,6 @@ In an SSH pane, `Ctrl+Shift+V` reads an image from the clipboard, encodes it as 
 
 ## Trade-offs
 
-- The password is not stored at all. It lives in memory for the session and is asked again after a restart. `sshpass -e` keeps it out of `ps`. A keyring would allow automatic reconnect; it is not in this change.
+- The password is stored in the workspace JSON. It stays readable only by the current user (0600), and `sshpass -e` keeps it out of `ps`. A keyring would be stronger; it is not in this change.
 - The screenshot server is one fixed directory per machine. A second SSH server would still publish into that directory.
 - Hidden panes still consume memory. With six panes per workspace this is small compared to the webview.

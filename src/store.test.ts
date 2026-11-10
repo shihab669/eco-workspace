@@ -72,49 +72,41 @@ describe("normalizeSnapshot", () => {
     expect(workspace?.path).toBe("/tmp/legacy");
   });
 
-  it("restores an ssh workspace with connection details", () => {
+  it("restores an ssh workspace with its command", () => {
     const normalized = normalizeSnapshot({
       workspaces: [
         {
           id: "remote",
-          path: "root@10.0.0.5",
+          path: "ssh deploy@10.0.0.5",
           layout: 1,
-          ssh: { host: "10.0.0.5", port: 2222, user: "deploy", password: "secret" },
+          ssh: { command: "ssh deploy@10.0.0.5", password: "secret" },
         },
       ],
     });
     const workspace = normalized?.workspaces[0];
     expect(workspace?.kind).toBe("ssh");
-    expect(workspace?.ssh).toEqual({
-      host: "10.0.0.5",
-      port: 2222,
-      user: "deploy",
-    });
-    expect(workspace?.sshCommand).toBeUndefined();
+    expect(workspace?.ssh).toEqual({ command: "ssh deploy@10.0.0.5", password: "secret" });
   });
 
-  it("drops ssh details that have no host and falls back to a local workspace", () => {
+  it("drops ssh details that have no command and falls back to a local workspace", () => {
     const normalized = normalizeSnapshot({
-      workspaces: [{ id: "w", path: "/tmp", layout: 1, ssh: { host: "  " } }],
+      workspaces: [{ id: "w", path: "/tmp", layout: 1, ssh: { command: "  " } }],
     });
     expect(normalized?.workspaces[0].kind).toBe("local");
   });
 
-  it("keeps the ssh start command and never stores a password", () => {
+  it("keeps the ssh command trimmed", () => {
     const normalized = normalizeSnapshot({
       workspaces: [
         {
           id: "w",
-          path: "root@host",
+          path: "ssh root@host",
           layout: 1,
-          ssh: { host: "host", user: "root", password: "leaked" },
-          sshCommand: "  opencode  ",
+          ssh: { command: "  ssh root@host  ", password: "pw" },
         },
       ],
     });
-    const workspace = normalized?.workspaces[0];
-    expect(workspace?.sshCommand).toBe("opencode");
-    expect(workspace?.ssh).not.toHaveProperty("password");
-    expect(JSON.stringify(workspace)).not.toContain("leaked");
+    expect(normalized?.workspaces[0].ssh?.command).toBe("ssh root@host");
+    expect(normalized?.workspaces[0].ssh?.password).toBe("pw");
   });
 });

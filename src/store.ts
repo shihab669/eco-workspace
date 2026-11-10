@@ -1,6 +1,5 @@
 import { create } from "zustand";
 import { closeTerminal as closePty, writeTerminal } from "./lib/backend";
-import { clearSshPassword } from "./lib/ssh-secrets";
 import { isLayoutCount, layoutForCount, type LayoutCount } from "./lib/layout";
 import { baseName } from "./lib/utils";
 
@@ -8,9 +7,8 @@ export type TerminalKind = "shell" | "agent";
 export type WorkspaceKind = "local" | "ssh";
 
 export interface SshTarget {
-  host: string;
-  port: number;
-  user: string;
+  command: string;
+  password: string;
 }
 
 export interface TerminalModel {
@@ -28,7 +26,6 @@ export interface Workspace {
   kind: WorkspaceKind;
   path: string;
   ssh?: SshTarget;
-  sshCommand?: string;
   layout: LayoutCount;
   terminals: TerminalModel[];
 }
@@ -47,7 +44,7 @@ interface StoreState {
   hydrate: (snapshot: unknown) => void;
   boot: (home: string) => void;
   addWorkspace: (path: string) => void;
-  addSshWorkspace: (target: SshTarget, name?: string, command?: string) => string;
+  addSshWorkspace: (target: SshTarget, name?: string) => string;
   removeWorkspace: (id: string) => void;
   activateWorkspace: (id: string) => void;
   openFolder: (path: string) => void;
@@ -85,13 +82,11 @@ function withWorkspace(
 function normalizeSsh(value: unknown): SshTarget | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
-  const host = typeof raw.host === "string" ? raw.host.trim() : "";
-  if (!host) return null;
-  const port = typeof raw.port === "number" && raw.port > 0 && raw.port < 65536 ? Math.floor(raw.port) : 22;
+  const command = typeof raw.command === "string" ? raw.command.trim() : "";
+  if (!command) return null;
   return {
-    host,
-    port,
-    user: typeof raw.user === "string" && raw.user.trim() ? raw.user.trim() : "root",
+    command,
+    password: typeof raw.password === "string" ? raw.password : "",
   };
 }
 
@@ -131,7 +126,7 @@ export function normalizeSnapshot(snapshot: unknown): WorkspaceSnapshot | null {
     const path = ssh
       ? typeof value.path === "string" && value.path
         ? value.path
-        : `${ssh.user}@${ssh.host}`
+        : ssh.command
       : (value.path as string);
     const terminals = Array.isArray(value.terminals)
       ? value.terminals
@@ -157,10 +152,6 @@ export function normalizeSnapshot(snapshot: unknown): WorkspaceSnapshot | null {
       kind,
       path,
       ssh: ssh ?? undefined,
-      sshCommand:
-        typeof value.sshCommand === "string" && value.sshCommand.trim()
-          ? value.sshCommand.trim()
-          : undefined,
       layout,
       terminals: terminals.slice(0, layout),
     });
@@ -225,15 +216,14 @@ export const useStore = create<StoreState>((set, get) => ({
     }));
   },
 
-  addSshWorkspace: (target, name, command) => {
-    const label = `${target.user}@${target.host}`;
+  addSshWorkspace: (target, name) => {
+    const label = target.command;
     const workspace: Workspace = {
       id: newId(),
-      name: name?.trim() || target.host,
+      name: name?.trim() || target.command,
       kind: "ssh",
       path: label,
       ssh: target,
-      sshCommand: command?.trim() || undefined,
       layout: 1,
       terminals: [makeTerminal(label, 1)],
     };
@@ -249,7 +239,6 @@ export const useStore = create<StoreState>((set, get) => ({
     const state = get();
     const target = state.workspaces.find((workspace) => workspace.id === id);
     target?.terminals.forEach((terminal) => void closePty(terminal.id).catch(() => {}));
-    clearSshPassword(id);
     const workspaces = state.workspaces.filter((workspace) => workspace.id !== id);
     const active =
       state.activeWorkspaceId === id
