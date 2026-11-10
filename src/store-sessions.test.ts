@@ -58,4 +58,27 @@ describe("workspace start and stop", () => {
     useStore.getState().activateWorkspace("a");
     expect(useStore.getState().startedIds).toEqual(["a"]);
   });
+
+  it("cycles only started workspaces", () => {
+    useStore.getState().activateWorkspace("a");
+    useStore.getState().activateWorkspace("b");
+    useStore.getState().activateWorkspace("a");
+    expect(useStore.getState().startedIds).toEqual(["a", "b"]);
+
+    useStore.getState().cycleWorkspace(1);
+    expect(useStore.getState().activeWorkspaceId).toBe("b");
+    useStore.getState().cycleWorkspace(1);
+    expect(useStore.getState().activeWorkspaceId).toBe("a");
+    useStore.getState().cycleWorkspace(-1);
+    expect(useStore.getState().activeWorkspaceId).toBe("b");
+  });
+
+  it("ignores cycle when no other workspace is running", () => {
+    useStore.getState().activateWorkspace("a");
+    useStore.getState().cycleWorkspace(1);
+    expect(useStore.getState().activeWorkspaceId).toBe("a");
+    useStore.getState().stopWorkspace("a");
+    useStore.getState().cycleWorkspace(1);
+    expect(useStore.getState().activeWorkspaceId).toBe("a");
+  });
 });

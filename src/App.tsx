@@ -74,6 +74,18 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    let stop: (() => void) | undefined;
+    void listen<number>("ecox-cycle-workspace", (event) => {
+      useStore.getState().cycleWorkspace(event.payload || 1);
+    }).then((unlisten) => {
+      stop = unlisten;
+    });
+    return () => {
+      stop?.();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!hydrated) return;
     const persist = (state: ReturnType<typeof useStore.getState>) => {
       window.clearTimeout(saveTimer.current);
@@ -127,12 +139,14 @@ export function App() {
       if (key === "tab" && event.ctrlKey) {
         event.preventDefault();
         event.stopPropagation();
-        const ids = state.startedIds;
-        if (ids.length < 2) return;
-        const index = ids.indexOf(state.activeWorkspaceId ?? "");
-        const step = event.shiftKey ? -1 : 1;
-        const next = ids[(index + step + ids.length) % ids.length];
-        state.activateWorkspace(next);
+        state.cycleWorkspace(event.shiftKey ? -1 : 1);
+        return;
+      }
+
+      if ((event.code === "PageDown" || event.code === "PageUp") && event.ctrlKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        state.cycleWorkspace(event.code === "PageUp" ? -1 : 1);
         return;
       }
 

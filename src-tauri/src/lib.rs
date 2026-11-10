@@ -168,6 +168,35 @@ pub fn run() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
+
+            // Ctrl+Tab must be caught before WebKitGTK sees it, otherwise the
+            // webview swallows it and the page never receives a key event.
+            #[cfg(target_os = "linux")]
+            {
+                use gtk::gdk;
+                use gtk::prelude::*;
+
+                let handle = app.handle().clone();
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.with_webview(move |webview| {
+                        let widget = webview.inner();
+                        widget.connect_key_press_event(move |_, event| {
+                            let state = event.state();
+                            let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+                            let tab = event.keyval() == gdk::keys::constants::Tab;
+                            let page_next = event.keyval() == gdk::keys::constants::Page_Down;
+                            let page_prev = event.keyval() == gdk::keys::constants::Page_Up;
+                            if ctrl && (tab || page_next || page_prev) {
+                                let back = state.contains(gdk::ModifierType::SHIFT_MASK) || page_prev;
+                                let _ = handle.emit("ecox-cycle-workspace", if back { -1 } else { 1 });
+                                return gtk::glib::Propagation::Stop;
+                            }
+                            gtk::glib::Propagation::Proceed
+                        });
+                    });
+                }
+            }
+
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())

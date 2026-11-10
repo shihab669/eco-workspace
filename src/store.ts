@@ -51,6 +51,7 @@ interface StoreState {
   startWorkspace: (id: string) => void;
   stopWorkspace: (id: string) => void;
   activateWorkspace: (id: string) => void;
+  cycleWorkspace: (direction: number) => void;
   openFolder: (path: string) => void;
   setLayout: (count: LayoutCount, cwd?: string) => void;
   addTerminal: (kind: TerminalKind, agent?: { binary: string; name: string }, cwd?: string) => void;
@@ -297,6 +298,18 @@ export const useStore = create<StoreState>((set, get) => ({
       focusedTerminalId: workspace.terminals[0]?.id ?? null,
       startedIds: state.startedIds.includes(id) ? state.startedIds : [...state.startedIds, id],
     }));
+  },
+
+  cycleWorkspace: (direction) => {
+    const state = get();
+    if (state.startedIds.length < 2) return;
+    const current = state.activeWorkspaceId ?? "";
+    const index = state.startedIds.indexOf(current);
+    const next =
+      state.startedIds[
+        (index + (direction < 0 ? -1 : 1) + state.startedIds.length) % state.startedIds.length
+      ];
+    if (next && next !== current) state.activateWorkspace(next);
   },
 
   openFolder: (path) => {
