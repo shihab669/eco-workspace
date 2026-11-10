@@ -1,6 +1,6 @@
 [package]
 name = "ecox"
-version = "0.1.2"
+version = "0.1.3"
 description = "Terminal workspace for coding agents"
 authors = ["Eco X"]
 edition = "2021"

@@ -16,6 +16,7 @@ import {
   writeTerminal,
 } from "../lib/backend";
 import { cn, shellQuote } from "../lib/utils";
+import { decodeOsc52 } from "../lib/osc52";
 import { uploadClipboardImage, uploadShot } from "../lib/shots";
 import { useStore, type SshTarget, type TerminalModel } from "../store";
 import { Button } from "./ui/button";
@@ -115,6 +116,24 @@ export function TerminalPane({
     term.open(host);
     termRef.current = term;
     fitRef.current = fit;
+
+    // Remote agents copy with OSC 52. Send that text to the local clipboard.
+    const osc52 = term.parser.registerOscHandler(52, (data) => {
+      const text = decodeOsc52(data);
+      if (text) void writeText(text).catch(() => {});
+      return true;
+    });
+
+    // Selection copies to the local clipboard, never to the remote server.
+    let copyTimer = 0;
+    const selectionChange = term.onSelectionChange(() => {
+      window.clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(() => {
+        if (disposed) return;
+        const selection = term.getSelection();
+        if (selection) void writeText(selection).catch(() => {});
+      }, 120);
+    });
 
     const insertShot = async (path: string) => {
       let value = shellQuote(path);
@@ -287,6 +306,9 @@ export function TerminalPane({
       window.removeEventListener("ecox:attach-file", attachFile);
       window.removeEventListener("ecox:attach-file-to", attachFileTo);
       dataDisposable.dispose();
+      osc52.dispose();
+      selectionChange.dispose();
+      window.clearTimeout(copyTimer);
       stopExit?.();
       termRef.current = null;
       fitRef.current = null;

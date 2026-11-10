@@ -9,6 +9,22 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REMOTE_DIR="/opt/echox-releases"
 NAME="echox-${VERSION}-linux-x86_64.tar.gz"
 
+# Use sshpass when a password is supplied through SSHPASS.
+run_ssh() {
+  if [ -n "${SSHPASS:-}" ] && command -v sshpass >/dev/null 2>&1; then
+    sshpass -e ssh "$@"
+  else
+    ssh "$@"
+  fi
+}
+run_scp() {
+  if [ -n "${SSHPASS:-}" ] && command -v sshpass >/dev/null 2>&1; then
+    sshpass -e scp "$@"
+  else
+    scp "$@"
+  fi
+}
+
 cd "$ROOT"
 
 # Keep the app and the release in step.
@@ -47,7 +63,7 @@ cat > "$STAGE/latest.json" <<JSON
 }
 JSON
 
-scp "$STAGE/$NAME" "$STAGE/$NAME.sha256" "$STAGE/latest.json" "$HOST:$REMOTE_DIR/"
-ssh "$HOST" "cd $REMOTE_DIR && ln -sfn $NAME echox-linux-x86_64.tar.gz && ln -sfn $NAME.sha256 echox-linux-x86_64.tar.gz.sha256 && chown -R www:www . && chmod 644 $NAME $NAME.sha256 latest.json"
+run_scp "$STAGE/$NAME" "$STAGE/$NAME.sha256" "$STAGE/latest.json" "$HOST:$REMOTE_DIR/"
+run_ssh "$HOST" "cd $REMOTE_DIR && ln -sfn $NAME echox-linux-x86_64.tar.gz && ln -sfn $NAME.sha256 echox-linux-x86_64.tar.gz.sha256 && chown -R www:www . && chmod 644 $NAME $NAME.sha256 latest.json"
 
 echo "Published $VERSION to https://echoxcode.com/echox/latest.json"
