@@ -19,7 +19,9 @@ import { useStore } from "./store";
 
 export function App() {
   const hydrated = useStore((state) => state.hydrated);
-  const hasWorkspace = useStore((state) => state.workspaces.length > 0);
+  const workspaces = useStore((state) => state.workspaces);
+  const activeWorkspaceId = useStore((state) => state.activeWorkspaceId);
+  const hasWorkspace = workspaces.length > 0;
   const [agents, setAgents] = useState<Agent[]>([]);
   const [collapsed, setCollapsed] = useState(
     () => window.localStorage.getItem("ecox.sidebar") === "closed",
@@ -149,7 +151,23 @@ export function App() {
           <Sidebar agents={agents} collapsed={collapsed} onToggle={toggleSidebar} />
           <div className="flex min-w-0 flex-1 flex-col">
             <TopBar collapsed={collapsed} onToggleSidebar={toggleSidebar} />
-            <main className="min-h-0 flex-1">{hasWorkspace ? <TerminalGrid /> : <EmptyState />}</main>
+            <main className="relative min-h-0 flex-1">
+              {hasWorkspace ? (
+                workspaces.map((workspace) => (
+                  <div
+                    key={workspace.id}
+                    className={workspace.id === activeWorkspaceId ? "h-full" : "hidden"}
+                  >
+                    <TerminalGrid
+                      workspaceId={workspace.id}
+                      visible={workspace.id === activeWorkspaceId}
+                    />
+                  </div>
+                ))
+              ) : (
+                <EmptyState />
+              )}
+            </main>
           </div>
         </div>
       )}

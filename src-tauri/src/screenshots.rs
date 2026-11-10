@@ -20,6 +20,26 @@ fn is_image(path: &PathBuf) -> bool {
     )
 }
 
+pub fn delete(app: &AppHandle, path: &str) -> Result<(), String> {
+    let candidate = std::fs::canonicalize(path).map_err(|e| format!("not a file: {e}"))?;
+    let mut roots = Vec::new();
+    if let Ok(pictures) = app.path().picture_dir() {
+        roots.push(pictures.join("Screenshots"));
+    }
+    if let Ok(data) = app.path().app_data_dir() {
+        roots.push(data.join("screenshots"));
+    }
+    let allowed = roots.iter().any(|root| {
+        std::fs::canonicalize(root)
+            .map(|resolved| candidate.starts_with(&resolved))
+            .unwrap_or(false)
+    });
+    if !allowed || !is_image(&candidate) {
+        return Err("refusing to delete a file outside the screenshot folders".into());
+    }
+    std::fs::remove_file(&candidate).map_err(|e| format!("delete failed: {e}"))
+}
+
 pub fn list(app: &AppHandle, limit: usize) -> Vec<Screenshot> {
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Ok(pictures) = app.path().picture_dir() {

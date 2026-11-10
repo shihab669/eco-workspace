@@ -16,7 +16,8 @@ import {
   writeTerminal,
 } from "../lib/backend";
 import { cn, shellQuote } from "../lib/utils";
-import { useStore, type TerminalModel } from "../store";
+import { uploadClipboardImage, uploadShot } from "../lib/shots";
+import { useStore, type SshTarget, type TerminalModel } from "../store";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
@@ -46,9 +47,21 @@ const THEME = {
 
 type Status = "starting" | "running" | "exited" | "error";
 
-export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; focused: boolean }) {
+export function TerminalPane({
+  terminal,
+  focused,
+  visible,
+  ssh,
+}: {
+  terminal: TerminalModel;
+  focused: boolean;
+  visible: boolean;
+  ssh?: SshTarget;
+}) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const applyRef = useRef<(() => void) | null>(null);
   const [status, setStatus] = useState<Status>("starting");
   const [error, setError] = useState("");
   const [generation, setGeneration] = useState(0);
@@ -58,6 +71,20 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
   useEffect(() => {
     if (focused) termRef.current?.focus();
   }, [focused]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const frame = window.requestAnimationFrame(() => {
+      try {
+        fitRef.current?.fit();
+      } catch {
+        // hidden panes report zero size
+      }
+      applyRef.current?.();
+      if (useStore.getState().focusedTerminalId === terminal.id) termRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [visible, terminal.id]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -87,6 +114,19 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
     );
     term.open(host);
     termRef.current = term;
+    fitRef.current = fit;
+
+    const insertShot = async (path: string) => {
+      let value = shellQuote(path);
+      if (ssh) {
+        const shot = await uploadShot(path).catch(() => null);
+        if (!shot) return;
+        value = shot.url;
+      }
+      if (disposed) return;
+      term.paste(`${value} `);
+      term.focus();
+    };
 
     let disposed = false;
     let frame = 0;
@@ -98,11 +138,18 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
       const key = event.key.toLowerCase();
       if (key === "v") {
         event.preventDefault();
-        void readText()
-          .then((text) => {
-            if (!disposed && text) term.paste(text);
-          })
-          .catch(() => {});
+        void (async () => {
+          if (ssh) {
+            const shot = await uploadClipboardImage().catch(() => null);
+            if (disposed) return;
+            if (shot) {
+              term.paste(`${shot.url} `);
+              return;
+            }
+          }
+          const text = await readText().catch(() => "");
+          if (!disposed && text) term.paste(text);
+        })();
         return false;
       }
       if (key === "c") {
@@ -128,6 +175,7 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
       lastRows = term.rows;
       void resizeTerminal(terminal.id, term.cols, term.rows).catch(() => {});
     };
+    applyRef.current = applySize;
 
     const scheduleFit = () => {
       window.cancelAnimationFrame(frame);
@@ -166,7 +214,8 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
       }
       const spec = {
         cwd: terminal.cwd,
-        command: terminal.kind === "agent" ? (terminal.agent ?? undefined) : undefined,
+        command: !ssh && terminal.kind === "agent" ? (terminal.agent ?? undefined) : undefined,
+        ssh: ssh ?? undefined,
       };
       try {
         const attached = await attachTerminal(terminal.id, openChannel());
@@ -204,17 +253,15 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
     const attachFile = (event: Event) => {
       const path = (event as CustomEvent<string>).detail;
       if (!path || useStore.getState().focusedTerminalId !== terminal.id) return;
-      term.paste(`${shellQuote(path)} `);
-      term.focus();
+      void insertShot(path);
     };
     window.addEventListener("ecox:attach-file", attachFile);
 
     const attachFileTo = (event: Event) => {
       const detail = (event as CustomEvent<{ path: string; id: string }>).detail;
       if (!detail || detail.id !== terminal.id) return;
-      term.paste(`${shellQuote(detail.path)} `);
-      term.focus();
       useStore.getState().focusTerminal(terminal.id);
+      void insertShot(detail.path);
     };
     window.addEventListener("ecox:attach-file-to", attachFileTo);
 
@@ -242,6 +289,8 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
       dataDisposable.dispose();
       stopExit?.();
       termRef.current = null;
+      fitRef.current = null;
+      applyRef.current = null;
       term.dispose();
       void detachTerminal(terminal.id).catch(() => {});
     };
@@ -272,9 +321,17 @@ export function TerminalPane({ terminal, focused }: { terminal: TerminalModel; f
         const path = event.dataTransfer.getData("text/plain");
         if (!path) return;
         event.preventDefault();
-        termRef.current?.paste(`${shellQuote(path)} `);
-        termRef.current?.focus();
-        focusTerminal(terminal.id);
+        void (async () => {
+          let value = shellQuote(path);
+          if (ssh) {
+            const shot = await uploadShot(path).catch(() => null);
+            if (!shot) return;
+            value = shot.url;
+          }
+          termRef.current?.paste(`${value} `);
+          termRef.current?.focus();
+          focusTerminal(terminal.id);
+        })();
       }}
     >
       <header className="flex h-8 shrink-0 items-center gap-2 border-b border-line bg-panel px-2.5">

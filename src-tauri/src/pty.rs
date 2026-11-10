@@ -63,6 +63,8 @@ pub struct SessionSpec {
     pub shell: Option<String>,
     #[serde(default)]
     pub command: Option<String>,
+    #[serde(default)]
+    pub ssh: Option<crate::remote::SshConn>,
 }
 
 #[derive(Serialize)]
@@ -158,6 +160,10 @@ fn default_shell() -> String {
         .unwrap_or_else(|| "/bin/bash".into())
 }
 
+fn home_dir() -> String {
+    std::env::var("HOME").unwrap_or_else(|_| "/".into())
+}
+
 impl PtyManager {
     pub fn create(
         &self,
@@ -185,8 +191,29 @@ impl PtyManager {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(default_shell);
 
-        let mut cmd = CommandBuilder::new(&shell);
-        cmd.cwd(&spec.cwd);
+        let mut cmd = if let Some(ssh) = spec.ssh.clone() {
+            // sshpass reads the password from SSHPASS so it never shows in ps.
+            let mut ssh_cmd = CommandBuilder::new("sshpass");
+            ssh_cmd.arg("-e");
+            ssh_cmd.arg("ssh");
+            ssh_cmd.arg("-tt");
+            ssh_cmd.arg("-p");
+            ssh_cmd.arg(ssh.port.max(1).to_string());
+            ssh_cmd.arg("-o");
+            ssh_cmd.arg("StrictHostKeyChecking=accept-new");
+            ssh_cmd.arg("-o");
+            ssh_cmd.arg("ServerAliveInterval=30");
+            ssh_cmd.arg("-o");
+            ssh_cmd.arg("PreferredAuthentications=password,keyboard-interactive,publickey");
+            ssh_cmd.arg(format!("{}@{}", ssh.user, ssh.host));
+            ssh_cmd.env("SSHPASS", ssh.password);
+            ssh_cmd.cwd(home_dir());
+            ssh_cmd
+        } else {
+            let mut local = CommandBuilder::new(&shell);
+            local.cwd(&spec.cwd);
+            local
+        };
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         cmd.env("PATH", crate::agents::shell_path());

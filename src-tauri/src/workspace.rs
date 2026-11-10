@@ -17,7 +17,14 @@ pub fn save(app: &AppHandle, snapshot: &Value) -> Result<(), String> {
     let temp = path.with_extension("json.tmp");
     let body = serde_json::to_vec_pretty(snapshot).map_err(|e| format!("encode failed: {e}"))?;
     fs::write(&temp, body).map_err(|e| format!("write failed: {e}"))?;
-    fs::rename(&temp, &path).map_err(|e| format!("rename failed: {e}"))
+    fs::rename(&temp, &path).map_err(|e| format!("rename failed: {e}"))?;
+    // The snapshot can hold SSH passwords, so keep it owner-only.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
 }
 
 pub fn load(app: &AppHandle) -> Option<Value> {

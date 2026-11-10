@@ -1,9 +1,17 @@
 import { create } from "zustand";
-import { closeTerminal as closePty } from "./lib/backend";
+import { closeTerminal as closePty, writeTerminal } from "./lib/backend";
 import { isLayoutCount, layoutForCount, type LayoutCount } from "./lib/layout";
 import { baseName } from "./lib/utils";
 
 export type TerminalKind = "shell" | "agent";
+export type WorkspaceKind = "local" | "ssh";
+
+export interface SshTarget {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+}
 
 export interface TerminalModel {
   id: string;
@@ -17,7 +25,9 @@ export interface TerminalModel {
 export interface Workspace {
   id: string;
   name: string;
+  kind: WorkspaceKind;
   path: string;
+  ssh?: SshTarget;
   layout: LayoutCount;
   terminals: TerminalModel[];
 }
@@ -36,6 +46,7 @@ interface StoreState {
   hydrate: (snapshot: unknown) => void;
   boot: (home: string) => void;
   addWorkspace: (path: string) => void;
+  addSshWorkspace: (target: SshTarget, name?: string) => string;
   removeWorkspace: (id: string) => void;
   activateWorkspace: (id: string) => void;
   openFolder: (path: string) => void;
@@ -70,8 +81,21 @@ function withWorkspace(
   return workspaces.map((workspace) => (workspace.id === id ? update(workspace) : workspace));
 }
 
-function normalizeTerminal(value: unknown, cwd: string, index: number): TerminalModel | null {
+function normalizeSsh(value: unknown): SshTarget | null {
   if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const host = typeof raw.host === "string" ? raw.host.trim() : "";
+  if (!host) return null;
+  const port = typeof raw.port === "number" && raw.port > 0 && raw.port < 65536 ? Math.floor(raw.port) : 22;
+  return {
+    host,
+    port,
+    user: typeof raw.user === "string" && raw.user.trim() ? raw.user.trim() : "root",
+    password: typeof raw.password === "string" ? raw.password : "",
+  };
+}
+
+function normalizeTerminal(value: unknown, cwd: string, index: number): TerminalModel | null {  if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
   const kind: TerminalKind = raw.kind === "agent" ? "agent" : "shell";
   const agent = kind === "agent" && typeof raw.agent === "string" ? raw.agent : undefined;
@@ -101,8 +125,14 @@ export function normalizeSnapshot(snapshot: unknown): WorkspaceSnapshot | null {
   for (const item of raw.workspaces) {
     if (!item || typeof item !== "object") continue;
     const value = item as Record<string, unknown>;
-    if (typeof value.path !== "string" || !value.path) continue;
-    const path = value.path;
+    const ssh = normalizeSsh(value.ssh);
+    const kind: WorkspaceKind = ssh ? "ssh" : "local";
+    if (kind === "local" && (typeof value.path !== "string" || !value.path)) continue;
+    const path = ssh
+      ? typeof value.path === "string" && value.path
+        ? value.path
+        : `${ssh.user}@${ssh.host}`
+      : (value.path as string);
     const terminals = Array.isArray(value.terminals)
       ? value.terminals
           .map((terminal, index) => normalizeTerminal(terminal, path, index))
@@ -124,7 +154,9 @@ export function normalizeSnapshot(snapshot: unknown): WorkspaceSnapshot | null {
       id,
       name:
         typeof value.name === "string" && value.name ? value.name : baseName(path) || "Workspace",
+      kind,
       path,
+      ssh: ssh ?? undefined,
       layout,
       terminals: terminals.slice(0, layout),
     });
@@ -160,6 +192,7 @@ export const useStore = create<StoreState>((set, get) => ({
     const workspace: Workspace = {
       id: newId(),
       name: baseName(home) || "Home",
+      kind: "local",
       path: home,
       layout: 1,
       terminals: [makeTerminal(home, 1)],
@@ -176,6 +209,7 @@ export const useStore = create<StoreState>((set, get) => ({
     const workspace: Workspace = {
       id: newId(),
       name: baseName(path) || "Workspace",
+      kind: "local",
       path,
       layout: 1,
       terminals: [makeTerminal(path, 1)],
@@ -185,6 +219,25 @@ export const useStore = create<StoreState>((set, get) => ({
       activeWorkspaceId: workspace.id,
       focusedTerminalId: workspace.terminals[0].id,
     }));
+  },
+
+  addSshWorkspace: (target, name) => {
+    const label = `${target.user}@${target.host}`;
+    const workspace: Workspace = {
+      id: newId(),
+      name: name?.trim() || target.host,
+      kind: "ssh",
+      path: label,
+      ssh: target,
+      layout: 1,
+      terminals: [makeTerminal(label, 1)],
+    };
+    set((state) => ({
+      workspaces: [...state.workspaces, workspace],
+      activeWorkspaceId: workspace.id,
+      focusedTerminalId: workspace.terminals[0].id,
+    }));
+    return workspace.id;
   },
 
   removeWorkspace: (id) => {
@@ -289,6 +342,20 @@ export const useStore = create<StoreState>((set, get) => ({
       ? state.focusedTerminalId
       : (workspace.terminals[0]?.id ?? null);
     if (!targetId) return;
+    if (workspace.kind === "ssh") {
+      // Remote shell already owns the PTY, so type the agent into it instead of respawning.
+      await writeTerminal(targetId, `${binary}\r`).catch(() => {});
+      set((current) => ({
+        workspaces: withWorkspace(current.workspaces, workspace.id, (item) => ({
+          ...item,
+          terminals: item.terminals.map((terminal) =>
+            terminal.id === targetId ? { ...terminal, kind: "agent", agent: binary, title: name } : terminal,
+          ),
+        })),
+        focusedTerminalId: targetId,
+      }));
+      return;
+    }
     await closePty(targetId).catch(() => {});
     set((current) => ({
       workspaces: withWorkspace(current.workspaces, workspace.id, (item) => ({
@@ -319,6 +386,21 @@ export const useStore = create<StoreState>((set, get) => ({
       ? state.focusedTerminalId
       : (workspace.terminals[0]?.id ?? null);
     if (!targetId) return;
+    if (workspace.kind === "ssh") {
+      await writeTerminal(targetId, "\u0003").catch(() => {});
+      set((current) => ({
+        workspaces: withWorkspace(current.workspaces, workspace.id, (item) => ({
+          ...item,
+          terminals: item.terminals.map((terminal) =>
+            terminal.id === targetId
+              ? { ...terminal, kind: "shell", agent: undefined, title: `Terminal ${nextTerminalNumber(item.terminals.filter((t) => t.id !== targetId))}` }
+              : terminal,
+          ),
+        })),
+        focusedTerminalId: targetId,
+      }));
+      return;
+    }
     await closePty(targetId).catch(() => {});
     set((current) => ({
       workspaces: withWorkspace(current.workspaces, workspace.id, (item) => {

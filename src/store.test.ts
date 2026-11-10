@@ -39,8 +39,7 @@ describe("normalizeSnapshot", () => {
     expect(normalized?.workspaces[0].layout).toBe(1);
   });
 
-  it("clamps layout, drops unknown agents and dedupes terminal ids", () => {
-    const normalized = normalizeSnapshot({
+  it("clamps layout, drops unknown agents and dedupes terminal ids", () => {    const normalized = normalizeSnapshot({
       activeWorkspaceId: "missing",
       workspaces: [
         {
@@ -61,5 +60,43 @@ describe("normalizeSnapshot", () => {
     expect(workspace?.terminals).toHaveLength(2);
     expect(new Set(workspace?.terminals.map((item) => item.id)).size).toBe(2);
     expect(normalized?.activeWorkspaceId).toBe("w");
+  });
+
+  it("keeps a legacy local workspace loading", () => {
+    const normalized = normalizeSnapshot({
+      workspaces: [{ id: "old", path: "/tmp/legacy", layout: 1 }],
+    });
+    const workspace = normalized?.workspaces[0];
+    expect(workspace?.kind).toBe("local");
+    expect(workspace?.ssh).toBeUndefined();
+    expect(workspace?.path).toBe("/tmp/legacy");
+  });
+
+  it("restores an ssh workspace with connection details", () => {
+    const normalized = normalizeSnapshot({
+      workspaces: [
+        {
+          id: "remote",
+          path: "root@10.0.0.5",
+          layout: 1,
+          ssh: { host: "10.0.0.5", port: 2222, user: "deploy", password: "secret" },
+        },
+      ],
+    });
+    const workspace = normalized?.workspaces[0];
+    expect(workspace?.kind).toBe("ssh");
+    expect(workspace?.ssh).toEqual({
+      host: "10.0.0.5",
+      port: 2222,
+      user: "deploy",
+      password: "secret",
+    });
+  });
+
+  it("drops ssh details that have no host and falls back to a local workspace", () => {
+    const normalized = normalizeSnapshot({
+      workspaces: [{ id: "w", path: "/tmp", layout: 1, ssh: { host: "  " } }],
+    });
+    expect(normalized?.workspaces[0].kind).toBe("local");
   });
 });

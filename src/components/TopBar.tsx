@@ -61,7 +61,7 @@ export function TopBar({
 
   const placeTerminal = async (sameFolder: boolean) => {
     let cwd = workspace.path;
-    if (!sameFolder) {
+    if (!sameFolder && workspace.kind === "local") {
       const picked = await pickWorkspaceFolder().catch(() => null);
       if (!picked) return;
       cwd = picked;
@@ -90,7 +90,9 @@ export function TopBar({
       ) : null}
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] font-medium leading-tight text-fg">{workspace.name}</p>
-        <p className="truncate text-[10px] leading-tight text-muted">{workspace.path}</p>
+        <p className="truncate text-[10px] leading-tight text-muted">
+          {workspace.kind === "ssh" ? `${workspace.ssh?.user}@${workspace.ssh?.host}` : workspace.path}
+        </p>
       </div>
 
       <div className="flex items-center gap-1 rounded-md border border-line bg-panel p-0.5">
@@ -132,20 +134,26 @@ export function TopBar({
         <DialogContent>
           <DialogTitle>New terminal</DialogTitle>
           <DialogDescription>
-            Open in {workspace.name} or choose another folder.
+            {workspace.kind === "ssh"
+              ? `Open another SSH shell on ${workspace.ssh?.host}.`
+              : `Open in ${workspace.name} or choose another folder.`}
           </DialogDescription>
-          <p className="truncate pt-1 text-[11px] text-muted/70">{workspace.path}</p>
+          <p className="truncate pt-1 text-[11px] text-muted/70">
+            {workspace.kind === "ssh" ? `${workspace.ssh?.user}@${workspace.ssh?.host}` : workspace.path}
+          </p>
           <div className="mt-5 flex items-center justify-end gap-2">
             <DialogClose asChild>
               <Button variant="ghost" size="sm">
                 Cancel
               </Button>
             </DialogClose>
-            <Button variant="secondary" size="sm" onClick={() => void placeTerminal(false)}>
-              Choose folder
-            </Button>
+            {workspace.kind === "local" ? (
+              <Button variant="secondary" size="sm" onClick={() => void placeTerminal(false)}>
+                Choose folder
+              </Button>
+            ) : null}
             <Button variant="primary" size="sm" onClick={() => void placeTerminal(true)}>
-              Same folder
+              {workspace.kind === "ssh" ? "Connect" : "Same folder"}
             </Button>
           </div>
         </DialogContent>

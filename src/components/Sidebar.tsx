@@ -1,20 +1,26 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   Bot,
+  CloudUpload,
+  Copy,
   Folder,
   MoreHorizontal,
   PanelLeft,
   Plus,
   RotateCw,
+  Server,
   SquareTerminal,
   Trash2,
   FilePlus2,
+  Images,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Agent, Screenshot } from "../lib/backend";
 import { listScreenshots } from "../lib/backend";
-import { pickWorkspaceFolder } from "../lib/workspace-picker";
+import { deleteShot, remoteShot, shotsTarget, uploadShot } from "../lib/shots";
 import { useStore } from "../store";
+import { AddWorkspaceDialog } from "./AddWorkspaceDialog";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -43,14 +49,10 @@ export function Sidebar({
   const activeWorkspaceId = useStore((state) => state.activeWorkspaceId);
   const activateWorkspace = useStore((state) => state.activateWorkspace);
   const removeWorkspace = useStore((state) => state.removeWorkspace);
-  const addWorkspace = useStore((state) => state.addWorkspace);
   const runAgent = useStore((state) => state.runAgent);
   const runShell = useStore((state) => state.runShell);
-
-  const onAddWorkspace = async () => {
-    const path = await pickWorkspaceFolder().catch(() => null);
-    if (path) addWorkspace(path);
-  };
+  const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId);
+  const [addOpen, setAddOpen] = useState(false);
 
   return (
     <aside
@@ -94,7 +96,7 @@ export function Sidebar({
                   variant="ghost"
                   size="icon"
                   className="size-6"
-                  onClick={() => void onAddWorkspace()}
+                  onClick={() => setAddOpen(true)}
                   aria-label="Add workspace"
                 >
                   <Plus className="size-3.5" strokeWidth={1.8} />
@@ -118,7 +120,11 @@ export function Sidebar({
                   onClick={() => activateWorkspace(workspace.id)}
                   className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left"
                 >
-                  <Folder className="size-3.5 shrink-0 text-muted" strokeWidth={1.8} />
+                  {workspace.kind === "ssh" ? (
+                    <Server className="size-3.5 shrink-0 text-muted" strokeWidth={1.8} />
+                  ) : (
+                    <Folder className="size-3.5 shrink-0 text-muted" strokeWidth={1.8} />
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-xs text-fg/90">{workspace.name}</span>
                     <span className="block truncate text-[10px] text-muted/70">
@@ -167,29 +173,35 @@ export function Sidebar({
               <span className="flex-1">Shell</span>
               <span className="text-[10px] text-muted/60">Ready</span>
             </button>
-            {agents.map((agent) => (
-              <button
-                key={agent.id}
-                type="button"
-                disabled={!agent.available || !activeWorkspaceId}
-                onClick={() => {
-                  void runAgent(agent.binary, agent.name);
-                }}
-                className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-fg/90 transition-colors duration-150 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
-              >
-                <Bot className="size-3.5 text-muted" strokeWidth={1.8} />
-                <span className="flex-1">{agent.name}</span>
-                <span className="text-[10px] text-muted/60">
-                  {agent.available ? "Ready" : "Not found"}
-                </span>
-              </button>
-            ))}
+            {agents.map((agent) => {
+              const isSsh = activeWorkspace?.kind === "ssh";
+              const ready = isSsh || agent.available;
+              return (
+                <button
+                  key={agent.id}
+                  type="button"
+                  disabled={!ready || !activeWorkspaceId}
+                  onClick={() => {
+                    void runAgent(agent.binary, agent.name);
+                  }}
+                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-fg/90 transition-colors duration-150 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+                >
+                  <Bot className="size-3.5 text-muted" strokeWidth={1.8} />
+                  <span className="flex-1">{agent.name}</span>
+                  <span className="text-[10px] text-muted/60">
+                    {isSsh ? "Remote" : agent.available ? "Ready" : "Not found"}
+                  </span>
+                </button>
+              );
+            })}
             {agents.length === 0 ? (
               <p className="px-2 py-1.5 text-[11px] text-muted">Checking installed agents</p>
             ) : null}
           </div>
           <p className="px-2 pt-1.5 text-[10px] leading-relaxed text-muted/60">
-            Runs in the selected terminal.
+            {activeWorkspace?.kind === "ssh"
+              ? "Runs on the SSH server, inside the focused shell."
+              : "Runs in the selected terminal."}
           </p>
         </section>
 
@@ -203,6 +215,8 @@ export function Sidebar({
           Ctrl 1 to 6 layout
         </p>
       </div>
+
+      <AddWorkspaceDialog open={addOpen} onOpenChange={setAddOpen} />
     </aside>
   );
 }
@@ -210,8 +224,13 @@ export function Sidebar({
 function ScreenshotSection() {
   const [shots, setShots] = useState<Screenshot[]>([]);
   const [preview, setPreview] = useState<Screenshot | null>(null);
+  const [browse, setBrowse] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
   const [ghost, setGhost] = useState<{ shot: Screenshot; x: number; y: number } | null>(null);
+  const [uploads, setUploads] = useState(0);
   const suppressClick = useRef(false);
+  const canUpload = shotsTarget() !== null;
 
   const startDrag = (shot: Screenshot) => (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -245,9 +264,23 @@ function ScreenshotSection() {
     window.addEventListener("pointerup", up, { once: true });
   };
 
+  const publish = async (items: Screenshot[]) => {
+    if (shotsTarget() === null) return;
+    for (const shot of items) {
+      try {
+        await uploadShot(shot.path);
+        setUploads((value) => value + 1);
+      } catch (reason) {
+        setNotice(`Upload failed: ${String(reason).slice(0, 90)}`);
+        return;
+      }
+    }
+  };
+
   const refresh = async () => {
-    const latest = await listScreenshots(3).catch(() => []);
+    const latest = await listScreenshots(60).catch(() => []);
     setShots(latest);
+    void publish(latest.slice(0, 3));
   };
 
   useEffect(() => {
@@ -261,7 +294,38 @@ function ScreenshotSection() {
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const removeShot = async (shot: Screenshot) => {
+    if (!window.confirm(`Delete ${shot.name} from this computer and the server?`)) return;
+    setBusy(shot.path);
+    try {
+      await deleteShot(shot.path);
+      setNotice("Screenshot deleted");
+      if (preview?.path === shot.path) setPreview(null);
+      await refresh();
+    } catch (reason) {
+      setNotice(`Delete failed: ${String(reason).slice(0, 90)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const copyLink = async (path: string) => {
+    const remote = remoteShot(path);
+    if (!remote) return;
+    await writeText(remote.url).catch(() => {});
+    setNotice("Link copied");
+  };
+
+  const insertShot = (shot: Screenshot) => {
+    window.dispatchEvent(new CustomEvent("ecox:attach-file", { detail: shot.path }));
+  };
+
+  const shown = shots.slice(0, 3);
+  // uploads is a dependency marker so thumbnails re-render after a publish.
+  void uploads;
 
   return (
     <section>
@@ -269,26 +333,42 @@ function ScreenshotSection() {
         <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted">
           Screenshots
         </p>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-6"
-              onClick={() => void refresh()}
-              aria-label="Refresh screenshots"
-            >
-              <RotateCw className="size-3.5" strokeWidth={1.8} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Refresh screenshots</TooltipContent>
-        </Tooltip>
+        <div className="flex items-center gap-0.5">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6"
+                onClick={() => setBrowse(true)}
+                aria-label="View all screenshots"
+              >
+                <Images className="size-3.5" strokeWidth={1.8} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>View all</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6"
+                onClick={() => void refresh()}
+                aria-label="Refresh screenshots"
+              >
+                <RotateCw className="size-3.5" strokeWidth={1.8} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Refresh and upload</TooltipContent>
+          </Tooltip>
+        </div>
       </div>
-      {shots.length === 0 ? (
+      {shown.length === 0 ? (
         <p className="px-2 text-[11px] leading-relaxed text-muted">No screenshots yet</p>
       ) : (
         <div className="grid grid-cols-3 gap-1.5 px-1">
-          {shots.map((shot) => (
+          {shown.map((shot) => (
             <div
               key={shot.path}
               title={shot.name}
@@ -303,7 +383,7 @@ function ScreenshotSection() {
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") setPreview(shot);
               }}
-              className="aspect-video cursor-grab touch-none select-none overflow-hidden rounded-md border border-line bg-panel opacity-90 transition-opacity duration-150 hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-tomato/50 active:cursor-grabbing"
+              className="relative aspect-video cursor-grab touch-none select-none overflow-hidden rounded-md border border-line bg-panel opacity-90 transition-opacity duration-150 hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-tomato/50 active:cursor-grabbing"
             >
               <img
                 src={convertFileSrc(shot.path)}
@@ -311,13 +391,23 @@ function ScreenshotSection() {
                 draggable={false}
                 className="h-full w-full object-cover"
               />
+              {isPublished(shot.path, uploads) ? (
+                <span className="absolute right-1 top-1 grid size-4 place-items-center rounded-full bg-ink/85 text-tomato">
+                  <CloudUpload className="size-2.5" strokeWidth={2} />
+                </span>
+              ) : null}
             </div>
           ))}
         </div>
       )}
       <p className="px-2 pt-1.5 text-[10px] leading-relaxed text-muted/60">
-        Click to preview, drag into a terminal.
+        {canUpload
+          ? "Click to view, drag into a terminal. Uploads to the server."
+          : "Add an SSH workspace to publish public links."}
       </p>
+      {notice ? (
+        <p className="px-2 pt-1 text-[10px] leading-relaxed text-tomato/80">{notice}</p>
+      ) : null}
       {ghost ? (
         <div
           className="pointer-events-none fixed z-[60] w-24 overflow-hidden rounded-md border border-tomato shadow-2xl"
@@ -351,12 +441,34 @@ function ScreenshotSection() {
                   event.dataTransfer.setData("text/plain", preview.path);
                   event.dataTransfer.effectAllowed = "copy";
                 }}
-                className="max-h-[68vh] w-full object-contain"
+                className="max-h-[60vh] w-full object-contain"
               />
             ) : null}
           </div>
+          {preview && remoteShot(preview.path) ? (
+            <p className="truncate px-1 pt-2 text-[10px] text-muted/70">
+              {remoteShot(preview.path)?.url}
+            </p>
+          ) : null}
           <div className="flex items-center justify-between gap-3 pt-3">
-            <p className="text-[11px] text-muted">Drag into a terminal or insert the path.</p>
+            <div className="flex items-center gap-1">
+              {preview && remoteShot(preview.path) ? (
+                <Button variant="ghost" size="sm" onClick={() => void copyLink(preview.path)}>
+                  <Copy className="size-3.5" strokeWidth={1.8} />
+                  Copy link
+                </Button>
+              ) : null}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-tomato/90"
+                disabled={!preview || busy === preview.path}
+                onClick={() => preview && void removeShot(preview)}
+              >
+                <Trash2 className="size-3.5" strokeWidth={1.8} />
+                Delete
+              </Button>
+            </div>
             <div className="flex items-center gap-2">
               <DialogClose asChild>
                 <Button variant="ghost" size="sm">
@@ -370,9 +482,7 @@ function ScreenshotSection() {
                   disabled={!preview}
                   onClick={() => {
                     if (!preview) return;
-                    window.dispatchEvent(
-                      new CustomEvent("ecox:attach-file", { detail: preview.path }),
-                    );
+                    insertShot(preview);
                   }}
                 >
                   <FilePlus2 className="size-3.5" strokeWidth={1.8} />
@@ -383,6 +493,89 @@ function ScreenshotSection() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={browse} onOpenChange={setBrowse}>
+        <DialogContent className="w-[820px] max-w-[calc(100vw-48px)] p-3">
+          <div className="flex items-center justify-between px-1 pb-2">
+            <DialogTitle className="text-xs font-medium text-muted">
+              All screenshots ({shots.length})
+            </DialogTitle>
+            <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+              <RotateCw className="size-3.5" strokeWidth={1.8} />
+              Refresh
+            </Button>
+          </div>
+          <div className="grid max-h-[62vh] grid-cols-3 gap-2 overflow-y-auto pr-1">
+            {shots.map((shot) => {
+              const remote = remoteShot(shot.path);
+              return (
+                <div key={shot.path} className="overflow-hidden rounded-md border border-line bg-ink">
+                  <img
+                    src={convertFileSrc(shot.path)}
+                    alt={shot.name}
+                    className="aspect-video w-full cursor-pointer object-cover"
+                    onClick={() => setPreview(shot)}
+                  />
+                  <div className="flex items-center gap-1 px-1.5 py-1">
+                    <span className="min-w-0 flex-1 truncate text-[10px] text-muted">
+                      {shot.name}
+                    </span>
+                    {remote ? (
+                      <span className="grid size-4 place-items-center text-tomato/80">
+                        <CloudUpload className="size-2.5" strokeWidth={2} />
+                      </span>
+                    ) : null}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-6"
+                      aria-label="Copy link"
+                      disabled={!remote}
+                      onClick={() => void copyLink(shot.path)}
+                    >
+                      <Copy className="size-3" strokeWidth={1.8} />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-6"
+                      aria-label="Insert into terminal"
+                      onClick={() => insertShot(shot)}
+                    >
+                      <FilePlus2 className="size-3" strokeWidth={1.8} />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-6 text-tomato/90"
+                      aria-label="Delete screenshot"
+                      disabled={busy === shot.path}
+                      onClick={() => void removeShot(shot)}
+                    >
+                      <Trash2 className="size-3" strokeWidth={1.8} />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+            {shots.length === 0 ? (
+              <p className="col-span-3 py-6 text-center text-[11px] text-muted">
+                No screenshots yet
+              </p>
+            ) : null}
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
   );
+}
+
+function isPublished(path: string, _marker: number) {
+  try {
+    const raw = window.localStorage.getItem("ecox.shots.v1");
+    if (!raw) return false;
+    return Boolean((JSON.parse(raw) as Record<string, unknown>)[path]);
+  } catch {
+    return false;
+  }
 }

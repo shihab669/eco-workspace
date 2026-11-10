@@ -16,6 +16,36 @@ export interface TerminalSpec {
   cwd: string;
   shell?: string;
   command?: string;
+  ssh?: SshConn;
+}
+
+export interface SshConn {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+}
+
+export interface ShotsTarget {
+  conn: SshConn;
+  dir?: string;
+  baseUrl?: string;
+}
+
+export function uploadScreenshotFile(target: ShotsTarget, path: string, name: string) {
+  return invoke<string>("remote_upload_file", { target, path, name });
+}
+
+export function uploadScreenshotBase64(target: ShotsTarget, name: string, data: string) {
+  return invoke<string>("remote_upload_base64", { target, name, data });
+}
+
+export function deleteRemoteScreenshot(target: ShotsTarget, name: string) {
+  return invoke<void>("remote_delete_file", { target, name });
+}
+
+export function deleteScreenshot(path: string) {
+  return invoke<void>("delete_screenshot", { path });
 }
 
 export function detectAgents() {

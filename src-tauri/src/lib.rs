@@ -1,5 +1,6 @@
 mod agents;
 mod pty;
+mod remote;
 mod screenshots;
 mod workspace;
 
@@ -102,7 +103,12 @@ fn launch_dir(state: State<'_, LaunchDir>) -> Option<String> {
 
 #[tauri::command]
 fn list_screenshots(app: AppHandle, limit: Option<usize>) -> Vec<screenshots::Screenshot> {
-    screenshots::list(&app, limit.unwrap_or(3).clamp(1, 12))
+    screenshots::list(&app, limit.unwrap_or(3).clamp(1, 60))
+}
+
+#[tauri::command]
+fn delete_screenshot(app: AppHandle, path: String) -> Result<(), String> {
+    screenshots::delete(&app, &path)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -141,7 +147,11 @@ pub fn run() {
             load_workspace,
             home_dir,
             launch_dir,
-            list_screenshots
+            list_screenshots,
+            delete_screenshot,
+            remote::remote_upload_file,
+            remote::remote_upload_base64,
+            remote::remote_delete_file
         ])
         .build(tauri::generate_context!())
         .expect("error while building Eco X Workspace");
