@@ -25,11 +25,11 @@ The app installs to `~/.local/bin/ecox` with a desktop entry. No root required.
 ## Open a project from a shell
 
 ```bash
-eca .
-eca ~/Developer/my-project
+echox .
+echox ~/Developer/my-project
 ```
 
-`eca` focuses the running window and opens that folder as a workspace. If the app is closed, it starts with that folder.
+`echox` focuses the running window and opens that folder as a workspace. If the app is closed, it starts with that folder.
 
 ## Features
 
