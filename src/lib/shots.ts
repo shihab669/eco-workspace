@@ -14,6 +14,8 @@ const STORE_KEY = "ecox.shots.v1";
 
 // Hosts that serve /ecox-shots. Other servers are not screenshot targets.
 const SHOTS_HOSTS = ["187.127.177.102", "assignment.shihabuddin.me"];
+const SHOTS_BASE_URL = "http://187.127.177.102/ecox-shots";
+const LEGACY_SHOTS_BASE_URL = "https://assignment.shihabuddin.me/ecox-shots";
 
 export interface RemoteShot {
   name: string;
@@ -25,7 +27,15 @@ type ShotMap = Record<string, RemoteShot>;
 function readMap(): ShotMap {
   try {
     const raw = window.localStorage.getItem(STORE_KEY);
-    return raw ? (JSON.parse(raw) as ShotMap) : {};
+    if (!raw) return {};
+    const map = JSON.parse(raw) as ShotMap;
+    // Old uploads pointed at the expired domain; rewrite saved links to the direct IP.
+    for (const shot of Object.values(map)) {
+      if (shot?.url?.startsWith(LEGACY_SHOTS_BASE_URL)) {
+        shot.url = SHOTS_BASE_URL + shot.url.slice(LEGACY_SHOTS_BASE_URL.length);
+      }
+    }
+    return map;
   } catch {
     return {};
   }

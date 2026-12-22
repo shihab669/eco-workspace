@@ -54,7 +54,7 @@ echox ~/Developer/my-project
 - Agent launcher for OpenCode, Codex, Claude Code and Gemini CLI, detected from PATH. The agent runs in the selected pane.
 - Screenshots panel with the latest three captures. Click to preview, drag into any terminal, or insert the path.
 - SSH workspaces. Add workspace, then SSH server: three fields only, the command (`ssh root@host`), the password, and an optional name. The command runs in the pane; its password prompt is answered automatically. The agent buttons type into that shell, so OpenCode starts on the server, not on this machine.
-- Public screenshot links. While an SSH workspace exists, the panel uploads the latest captures to the server directory `/www/wwwroot/ecox-shots` (served at `https://assignment.shihabuddin.me/ecox-shots/`). In an SSH pane, paste or drop a screenshot and the terminal receives the public URL instead of a local path. Delete removes the file from this computer and from the server.
+- Public screenshot links. While an SSH workspace exists, the panel uploads the latest captures to the server directory `/www/wwwroot/ecox-shots` (served at `http://187.127.177.102/ecox-shots/`). In an SSH pane, paste or drop a screenshot and the terminal receives the public URL instead of a local path. Delete removes the file from this computer and from the server.
 - Workspaces stay mounted while you switch, so running agents keep their screen and no terminal output is replayed.
 - Selected pane has a tomato border.
 - Workspace folders, persisted layout and session restore.

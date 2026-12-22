@@ -4,7 +4,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 pub const DEFAULT_SHOTS_DIR: &str = "/www/wwwroot/ecox-shots";
-pub const DEFAULT_SHOTS_BASE_URL: &str = "https://assignment.shihabuddin.me/ecox-shots";
+pub const DEFAULT_SHOTS_BASE_URL: &str = "http://187.127.177.102/ecox-shots";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -227,7 +227,7 @@ mod tests {
     }
 
     #[test]
-    fn target_defaults_to_the_public_shots_server() {
+    fn target_defaults_to_the_direct_ip_shots_url() {
         let target = ShotsTarget {
             conn: SshConn {
                 host: "127.0.0.1".into(),
@@ -239,6 +239,6 @@ mod tests {
             base_url: String::new(),
         };
         assert_eq!(target.dir(), DEFAULT_SHOTS_DIR);
-        assert_eq!(target.base_url(), DEFAULT_SHOTS_BASE_URL);
+        assert_eq!(target.base_url(), "http://187.127.177.102/ecox-shots");
     }
 }

@@ -39,11 +39,11 @@ Every workspace grid stays mounted. Inactive grids are hidden with CSS. xterm ke
 
 ### Screenshot upload
 
-The server is a dedicated static directory, `/www/wwwroot/ecox-shots`, published by an additive Apache `Alias` on `assignment.shihabuddin.me`:
+The server is a dedicated static directory, `/www/wwwroot/ecox-shots`, published by an additive Apache `Alias` on the direct-IP vhost `187.127.177.102:80` (the old `assignment.shihabuddin.me` domain expired):
 
     Alias "/ecox-shots/" "/www/wwwroot/ecox-shots/"
 
-No other site config, container or document root is touched. URL shape: `https://assignment.shihabuddin.me/ecox-shots/<name>.png`.
+No other site config, container or document root is touched. URL shape: `http://187.127.177.102/ecox-shots/<name>.png`.
 
 Rust exposes `remote_upload_file`, `remote_upload_base64`, `remote_delete_file`, all through SSH with host, user and port read from the workspace command (`ssh [-p N] user@host`) and the workspace password. Names and directories are validated before use, so a screenshot name cannot escape the directory.
 
